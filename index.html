@@ -1,0 +1,72 @@
+/**
+ * Neko-Bot Logic Lab - ระบบหลังบ้านรับคะแนนลง Google Sheets
+ * ชื่อชีต: คะแนน_NekoBot_LogicLab
+ */
+const SHEET_NAME = "คะแนน_NekoBot_LogicLab";
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sheet = ss.getSheetByName(SHEET_NAME);
+
+    if (!sheet) {
+      sheet = ss.insertSheet(SHEET_NAME);
+      const headers = [
+        "Timestamp",
+        "ชื่อ-สกุล",
+        "ชั้น/ห้อง",
+        "เลขที่",
+        "ด่าน 1: จัดลำดับ (2)",
+        "ด่าน 2: ประพจน์ (2)",
+        "ด่าน 3: ความสัมพันธ์ (2)",
+        "ด่าน 4: ควบคุมตัวแปร (2)",
+        "ด่าน 5: ผสมผสาน (2)",
+        "ด่าน 6: เชิงสัดส่วน (2)",
+        "คะแนนรวม (12)"
+      ];
+      sheet.appendRow(headers);
+      sheet.getRange(1, 1, 1, headers.length)
+        .setFontWeight("bold")
+        .setBackground("#FFE4EC")
+        .setHorizontalAlignment("center");
+      sheet.setFrozenRows(1);
+    }
+
+    const data = JSON.parse(e.postData.contents);
+    const timestamp = Utilities.formatDate(new Date(), "Asia/Bangkok", "dd/MM/yyyy HH:mm:ss");
+
+    sheet.appendRow([
+      timestamp,
+      data.name || "-",
+      data.classroom || "-",
+      data.number || "-",
+      Number(data.s1 || 0),
+      Number(data.s2 || 0),
+      Number(data.s3 || 0),
+      Number(data.s4 || 0),
+      Number(data.s5 || 0),
+      Number(data.s6 || 0),
+      Number(data.total || 0)
+    ]);
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: "success" }))
+      .setMimeType(ContentService.MimeType.JSON);
+
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doGet() {
+  return ContentService
+    .createTextOutput("Neko-Bot Logic Lab API is running! (พร้อมรับคะแนนจาก GitHub Pages แล้ว)")
+    .setMimeType(ContentService.MimeType.TEXT);
+}
