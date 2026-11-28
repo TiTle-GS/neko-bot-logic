@@ -1,72 +1,2848 @@
-/**
- * Neko-Bot Logic Lab - ระบบหลังบ้านรับคะแนนลง Google Sheets
- * ชื่อชีต: คะแนน_NekoBot_LogicLab
- */
-const SHEET_NAME = "คะแนน_NekoBot_LogicLab";
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Neko-Bot Logic Lab | ห้องทดลองน้องแมวบอท</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js" crossorigin="anonymous" async></script>
 
-function doPost(e) {
-  const lock = LockService.getScriptLock();
-  try {
-    lock.waitLock(10000);
-
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    let sheet = ss.getSheetByName(SHEET_NAME);
-
-    if (!sheet) {
-      sheet = ss.insertSheet(SHEET_NAME);
-      const headers = [
-        "Timestamp",
-        "ชื่อ-สกุล",
-        "ชั้น/ห้อง",
-        "เลขที่",
-        "ด่าน 1: จัดลำดับ (2)",
-        "ด่าน 2: ประพจน์ (2)",
-        "ด่าน 3: ความสัมพันธ์ (2)",
-        "ด่าน 4: ควบคุมตัวแปร (2)",
-        "ด่าน 5: ผสมผสาน (2)",
-        "ด่าน 6: เชิงสัดส่วน (2)",
-        "คะแนนรวม (12)"
-      ];
-      sheet.appendRow(headers);
-      sheet.getRange(1, 1, 1, headers.length)
-        .setFontWeight("bold")
-        .setBackground("#FFE4EC")
-        .setHorizontalAlignment("center");
-      sheet.setFrozenRows(1);
+  <style>
+    :root {
+      --pink: #ff85a2;
+      --pink-soft: #ffe4ec;
+      --mint: #5cd6b3;
+      --mint-soft: #e0faf2;
+      --sky: #6ec6ff;
+      --sky-soft: #e3f4ff;
+      --yellow: #ffd166;
+      --yellow-soft: #fff8de;
+      --purple: #a78bfa;
+      --purple-soft: #f0ebff;
+      --text: #3d3552;
+      --muted: #766d8f;
+      --white: #ffffff;
     }
 
-    const data = JSON.parse(e.postData.contents);
-    const timestamp = Utilities.formatDate(new Date(), "Asia/Bangkok", "dd/MM/yyyy HH:mm:ss");
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
 
-    sheet.appendRow([
-      timestamp,
-      data.name || "-",
-      data.classroom || "-",
-      data.number || "-",
-      Number(data.s1 || 0),
-      Number(data.s2 || 0),
-      Number(data.s3 || 0),
-      Number(data.s4 || 0),
-      Number(data.s5 || 0),
-      Number(data.s6 || 0),
-      Number(data.total || 0)
-    ]);
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: 'Prompt', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--text);
+      background: linear-gradient(135deg, #ffeaf2 0%, #e6f5ff 50%, #ebfff7 100%);
+    }
 
-    return ContentService
-      .createTextOutput(JSON.stringify({ status: "success" }))
-      .setMimeType(ContentService.MimeType.JSON);
+    #webcam {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      -webkit-transform: scaleX(-1);
+      z-index: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+      background: #000;
+    }
 
+    #webcam.ready {
+      opacity: 1;
+    }
+
+    #gameCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #cursorCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    .screen {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow-y: auto;
+      background: linear-gradient(145deg, rgba(255,234,242,0.96), rgba(230,245,255,0.96), rgba(235,255,247,0.96));
+    }
+
+    .screen.active {
+      display: flex;
+    }
+
+    .screen.transparent-bg {
+      background: rgba(30, 22, 48, 0.14);
+      align-items: flex-end;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.94);
+      border-radius: 28px;
+      padding: 20px 18px;
+      width: 100%;
+      max-width: 470px;
+      box-shadow: 0 14px 40px rgba(124, 92, 160, 0.20);
+      border: 4px solid #ffffff;
+      text-align: center;
+      position: relative;
+      max-height: 90dvh;
+      overflow-y: auto;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .screen.transparent-bg .card {
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      max-height: 76dvh;
+    }
+
+    .badge-title {
+      display: inline-block;
+      background: var(--pink-soft);
+      color: #d6336c;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 4px 14px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+    }
+
+    h1 {
+      margin: 4px 0 6px;
+      font-size: 1.5rem;
+      color: var(--text);
+      line-height: 1.25;
+    }
+
+    h2 {
+      margin: 4px 0 6px;
+      font-size: 1.2rem;
+      color: var(--text);
+    }
+
+    p {
+      margin: 0 0 10px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .neko-hero {
+      font-size: 3rem;
+      line-height: 1;
+      margin-bottom: 6px;
+      display: inline-block;
+      animation: floaty 2.6s ease-in-out infinite;
+    }
+
+    @keyframes floaty {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-7px); }
+    }
+
+    .form-group {
+      text-align: left;
+      margin-bottom: 10px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+      color: var(--text);
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 14px;
+      border: 2px solid #e7dff5;
+      font-family: 'Prompt', sans-serif;
+      font-size: 0.95rem;
+      color: var(--text);
+      background: #faf8ff;
+      outline: none;
+      transition: border-color 0.2s;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    input:focus {
+      border-color: var(--pink);
+      background: #fff;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 13px 18px;
+      border: none;
+      border-radius: 18px;
+      font-family: 'Prompt', sans-serif;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s, filter 0.15s;
+      box-shadow: 0 6px 0 rgba(0,0,0,0.12);
+    }
+
+    .btn:active, .btn.hand-hover {
+      transform: scale(1.03);
+      filter: brightness(1.04);
+      outline: 4px solid #ffd166;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #ff7aa2, #ff9ebb);
+      color: #fff;
+      box-shadow: 0 6px 0 #d9577e;
+    }
+
+    .btn-mint {
+      background: linear-gradient(135deg, #43cfa7, #6ee2bf);
+      color: #fff;
+      box-shadow: 0 6px 0 #2b9c7c;
+    }
+
+    .btn-sky {
+      background: linear-gradient(135deg, #56b9ff, #83ceff);
+      color: #fff;
+      box-shadow: 0 6px 0 #318cd1;
+    }
+
+    .btn-soft {
+      background: #f1ecfa;
+      color: var(--text);
+      box-shadow: 0 4px 0 #dcd2ee;
+      margin-top: 10px;
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .btn-sm {
+      padding: 9px 12px;
+      font-size: 0.85rem;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.12);
+    }
+
+    .btn:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin: 8px 0;
+    }
+
+    .guide-box {
+      background: #f8f5ff;
+      border-radius: 14px;
+      padding: 7px 4px;
+      border: 2px solid #ece6fa;
+    }
+
+    .guide-box .ico {
+      font-size: 1.45rem;
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    .guide-box strong {
+      display: block;
+      font-size: 0.76rem;
+      color: var(--text);
+    }
+
+    .guide-box span {
+      font-size: 0.68rem;
+      color: var(--muted);
+    }
+
+    .cam-status {
+      padding: 9px 12px;
+      border-radius: 14px;
+      font-size: 0.81rem;
+      font-weight: 500;
+      margin-bottom: 8px;
+      background: var(--sky-soft);
+      color: #196aa3;
+      line-height: 1.45;
+      text-align: left;
+    }
+
+    .cam-status.ready {
+      background: var(--mint-soft);
+      color: #137a5b;
+      text-align: center;
+    }
+
+    .cam-status.warn {
+      background: var(--yellow-soft);
+      color: #8a5600;
+    }
+
+    .pinch-test-zone {
+      background: linear-gradient(135deg, #fff5f8, #eef8ff);
+      border: 3px dashed var(--pink);
+      border-radius: 18px;
+      padding: 10px;
+      margin: 6px 0 10px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .pinch-test-zone.success {
+      background: var(--mint-soft);
+      border-color: var(--mint);
+    }
+
+    #hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    #hud.active {
+      display: flex;
+    }
+
+    .hud-pill {
+      background: rgba(255, 255, 255, 0.92);
+      border: 2.5px solid #fff;
+      box-shadow: 0 4px 12px rgba(70, 50, 110, 0.14);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .hud-btn {
+      background: rgba(255, 255, 255, 0.92);
+      border: 2.5px solid #fff;
+      box-shadow: 0 4px 12px rgba(70, 50, 110, 0.14);
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+      cursor: pointer;
+      pointer-events: auto;
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(45, 35, 70, 0.45);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+
+    .modal-overlay.active {
+      display: flex;
+    }
+
+    .modal-card {
+      background: #fff;
+      border-radius: 26px;
+      padding: 22px 20px;
+      width: 100%;
+      max-width: 440px;
+      text-align: center;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.22);
+      border: 4px solid var(--pink-soft);
+      animation: popIn 0.25s cubic-bezier(.22,1,.36,1);
+    }
+
+    @keyframes popIn {
+      from { transform: scale(0.88); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .tip-box {
+      background: var(--yellow-soft);
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+      color: #7c5400;
+      margin: 10px 0 16px;
+      text-align: left;
+      line-height: 1.45;
+    }
+
+    .feedback-box {
+      background: #fff4f7;
+      border: 2px solid #ffc2d4;
+      border-radius: 16px;
+      padding: 12px;
+      font-size: 0.9rem;
+      color: #6b2740;
+      margin: 10px 0 16px;
+      line-height: 1.5;
+      white-space: pre-line;
+    }
+
+    .feedback-box.ok {
+      background: var(--mint-soft);
+      border-color: var(--mint);
+      color: #115e46;
+    }
+
+    .score-list {
+      text-align: left;
+      margin: 12px 0 16px;
+      display: grid;
+      gap: 7px;
+    }
+
+    .score-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #f9f6ff;
+      padding: 9px 12px;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      border: 1.5px solid #ece6fa;
+    }
+
+    .score-pill {
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--pink-soft);
+      color: #c92a63;
+      white-space: nowrap;
+    }
+
+    .score-pill.full {
+      background: var(--mint-soft);
+      color: #0e7a5a;
+    }
+
+    .total-banner {
+      background: linear-gradient(135deg, #fff1f5, #eef8ff);
+      border: 2.5px solid var(--pink);
+      border-radius: 20px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+
+    .total-num {
+      font-size: 2.2rem;
+      font-weight: 700;
+      color: #e0437a;
+      line-height: 1.1;
+    }
+
+    .err-msg {
+      color: #d6336c;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+      min-height: 1.2em;
+    }
+  </style>
+</head>
+<body>
+
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="gameCanvas"></canvas>
+  <canvas id="cursorCanvas"></canvas>
+
+  <div id="hud">
+    <div class="hud-pill" id="hudStage">🐾 ด่าน 1/6</div>
+    <div class="hud-pill" id="hudScore">⭐ 0 / 12</div>
+    <div style="display:flex; gap:6px;">
+      <button type="button" class="hud-btn pinchable" id="btnHelp" title="ดูกติกาด่านนี้">❓</button>
+      <button type="button" class="hud-btn pinchable" id="btnMute" title="เปิด/ปิดเสียง">🔊</button>
+    </div>
+  </div>
+
+  <!-- หน้า 1: ลงทะเบียนนักเรียน -->
+  <div class="screen active" id="screenRegister">
+    <div class="card">
+      <div class="neko-hero">🐱🤖</div>
+      <div class="badge-title">สื่อเสริมวิทยาการคำนวณ ชั้น ม.1</div>
+      <h1>Neko-Bot Logic Lab</h1>
+      <p>ห้องทดลองน้องแมวบอท ฝึกการคิดเชิงตรรกะ 6 ด้าน<br>ด้วยเทคโนโลยี WebAR Hand Tracking</p>
+
+      <div class="form-group">
+        <label for="inpName">ชื่อ - นามสกุล</label>
+        <input type="text" id="inpName" placeholder="เช่น เด็กหญิงมานี ใจดี" autocomplete="name" />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="inpClass">ชั้น / ห้อง</label>
+          <input type="text" id="inpClass" placeholder="เช่น ม.1/1" />
+        </div>
+        <div class="form-group">
+          <label for="inpNo">เลขที่</label>
+          <input type="text" id="inpNo" inputmode="numeric" placeholder="เช่น 15" />
+        </div>
+      </div>
+
+      <div class="err-msg" id="regErr"></div>
+      <button type="button" class="btn btn-primary" id="btnStartSetup">เริ่มเกม &amp; เปิดกล้องทดสอบ 📷</button>
+    </div>
+  </div>
+
+  <!-- หน้า 2: ทดสอบกล้องและท่ามือ -->
+  <div class="screen transparent-bg" id="screenCamTest">
+    <div class="card">
+      <div class="badge-title">ทดสอบกล้องและท่ามือ WebAR</div>
+      <h2>วิธีบังคับอุ้งเท้าแมวด้วยมือ ✋</h2>
+
+      <div class="guide-grid">
+        <div class="guide-box">
+          <span class="ico">☝️</span>
+          <strong>ชี้นิ้วชี้</strong>
+          <span>เลื่อนอุ้งเท้าแมว</span>
+        </div>
+        <div class="guide-box">
+          <span class="ico">🤏</span>
+          <strong>จีบนิ้ว</strong>
+          <span>หยิบ / ลาก / กดปุ่ม</span>
+        </div>
+        <div class="guide-box">
+          <span class="ico">🖐️</span>
+          <strong>แบมือ</strong>
+          <span>ปล่อยวัตถุ</span>
+        </div>
+      </div>
+
+      <div class="cam-status" id="camStatus">📷 กำลังเตรียมเปิดกล้องหน้า...</div>
+
+      <div class="btn-row" id="camControlRow" style="display:none;">
+        <button type="button" class="btn btn-sky btn-sm" id="btnRetryCam">🔄 เปิดกล้องใหม่</button>
+        <button type="button" class="btn btn-soft btn-sm" id="btnSwitchCam" style="margin-top:0;">🔀 สลับกล้อง</button>
+      </div>
+
+      <div class="pinch-test-zone pinchable" id="pinchTestTarget">
+        <div style="font-size:1.85rem;" id="testFishIcon">🐟</div>
+        <strong id="testFishText" style="font-size:0.9rem;">ลองจีบนิ้ว (🤏) จับปลาตรงนี้เพื่อทดสอบ!</strong>
+        <div style="font-size:0.75rem; color:#766d8f; margin-top:2px;">(หรือแตะหน้าจอได้หากอุปกรณ์ไม่มีกล้อง)</div>
+      </div>
+
+      <button type="button" class="btn btn-mint pinchable" id="btnEnterLab">🚀 เข้าสู่ด่านที่ 1 เลย!</button>
+    </div>
+  </div>
+
+  <!-- หน้าต่างแนะนำกติกาแต่ละด่าน -->
+  <div class="modal-overlay" id="modalIntro">
+    <div class="modal-card">
+      <div class="badge-title" id="introBadge">ด่านที่ 1 / 6</div>
+      <h2 id="introTitle">ตรรกะการจัดลำดับ</h2>
+      <p id="introDesc"></p>
+      <div class="tip-box" id="introTip"></div>
+      <button type="button" class="btn btn-primary pinchable" id="btnIntroStart">พร้อมแล้ว ลุยเลย! 🐾</button>
+    </div>
+  </div>
+
+  <!-- หน้าต่างเฉลยและคำแนะนำ Feedback -->
+  <div class="modal-overlay" id="modalFeedback">
+    <div class="modal-card">
+      <div style="font-size:3rem; line-height:1; margin-bottom:6px;" id="fbIcon">🎉</div>
+      <h2 id="fbTitle">เก่งมาก!</h2>
+      <div class="feedback-box" id="fbText"></div>
+      <button type="button" class="btn btn-sky pinchable" id="btnFbNext">ไปต่อเลย ➡️</button>
+    </div>
+  </div>
+
+  <!-- หน้า 3: สรุปคะแนนและส่งครู -->
+  <div class="screen" id="screenSummary">
+    <div class="card">
+      <div style="font-size:2.8rem; line-height:1;">🏆🐱✨</div>
+      <div class="badge-title" id="sumStudentInfo">นักเรียน</div>
+      <h2>สรุปผลการทดลองทั้ง 6 ด้าน</h2>
+
+      <div class="total-banner">
+        <div style="font-size:0.85rem; color:#766d8f;">คะแนนรวมทั้งหมด</div>
+        <div class="total-num" id="sumTotal">0 / 12</div>
+        <div style="font-size:0.86rem; font-weight:600; color:#4f436b; margin-top:4px;" id="sumRank"></div>
+      </div>
+
+      <div class="score-list" id="sumList"></div>
+
+      <button type="button" class="btn btn-mint" id="btnSubmitScore">📤 บันทึกคะแนนส่งคุณครู</button>
+      <div id="submitMsg" style="font-size:0.82rem; margin-top:8px; min-height:1.2em; color:#137a5b;"></div>
+      <button type="button" class="btn btn-soft" id="btnPlayAgain">🔄 ฝึกเล่นใหม่อีกครั้ง</button>
+    </div>
+  </div>
+
+<script>
+// =========================================================================
+// ⚙️ วาง URL ของ Google Apps Script Web App (/exec) ที่นี่
+// =========================================================================
+var APPS_SCRIPT_URL = "วาง_URL_WEB_APP_ของ_GOOGLE_APPS_SCRIPT_ที่นี่";
+
+// =========================================================================
+// 1. WEB AUDIO API SOUND ENGINE
+// =========================================================================
+var SoundFX = {
+  ctx: null,
+  muted: false,
+  init: function() {
+    try {
+      if (!this.ctx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume().catch(function() {});
+      }
+    } catch (e) {}
+  },
+  tone: function(freq, endFreq, duration, type, vol, delay) {
+    if (this.muted || !this.ctx) return;
+    type = type || "sine";
+    vol = vol || 0.16;
+    delay = delay || 0;
+    try {
+      var now = this.ctx.currentTime + delay;
+      var osc = this.ctx.createOscillator();
+      var gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (endFreq !== freq) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+      }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch (e) {}
+  },
+  click: function() { this.tone(580, 880, 0.09, "triangle", 0.15, 0); },
+  grab: function() { this.tone(420, 720, 0.11, "sine", 0.15, 0); },
+  drop: function() { this.tone(520, 360, 0.10, "sine", 0.12, 0); },
+  wrong: function() {
+    this.tone(330, 260, 0.16, "sawtooth", 0.09, 0);
+    this.tone(250, 190, 0.22, "sawtooth", 0.09, 0.14);
+  },
+  correct: function() {
+    this.tone(523.25, 523.25, 0.12, "triangle", 0.16, 0);
+    this.tone(659.25, 659.25, 0.12, "triangle", 0.16, 0.09);
+    this.tone(783.99, 783.99, 0.16, "triangle", 0.16, 0.18);
+    this.tone(1046.5, 1046.5, 0.25, "sine", 0.18, 0.28);
+  },
+  stageClear: function() {
+    var notes = [523.25, 659.25, 783.99, 659.25, 1046.5];
+    var times = [0, 0.1, 0.2, 0.3, 0.42];
+    for (var i = 0; i < notes.length; i++) {
+      this.tone(notes[i], notes[i], i === 4 ? 0.4 : 0.12, "triangle", 0.17, times[i]);
+    }
+  }
+};
+
+// =========================================================================
+// 2. GLOBAL STATE & STAGE METADATA
+// =========================================================================
+var state = {
+  student: { name: "", classroom: "", number: "" },
+  mode: "register",
+  stageIndex: 0,
+  questionIndex: 0,
+  scores: [0, 0, 0, 0, 0, 0],
+  hadMistakeThisQ: false,
+  modalOpen: false,
+  camReady: false,
+  camError: false,
+  stageData: null,
+  feedbackCallback: null
+};
+
+var STAGE_META = [
+  {
+    id: 1,
+    name: "ตรรกะการจัดลำดับ",
+    en: "Sequencing",
+    desc: "เรียงบล็อกคำสั่ง 4 ขั้นตอนให้ถูกต้อง เพื่อให้น้องแมวบอทเดินหลบสิ่งกีดขวางไปเก็บปลา (2 ข้อ)",
+    tip: "🤏 จีบนิ้วหยิบบล็อกลูกศรด้านล่างไปวางในช่อง 1 ถึง 4 ให้ครบ แล้วจีบนิ้วกดปุ่ม '▶️ รันคำสั่ง' (ตอบถูกครั้งแรกได้ข้อละ 1 คะแนน)"
+  },
+  {
+    id: 2,
+    name: "ตรรกะของประพจน์",
+    en: "Propositional",
+    desc: "อ่านเงื่อนไขตรรกศาสตร์ด้านบน แล้วคัดแยกชิ้นส่วนพลังงานลงกล่อง 'จริง' หรือ 'เท็จ' ให้ถูกต้อง (2 ข้อ)",
+    tip: "🤏 จีบนิ้วลากชิ้นส่วนพลังงานไปปล่อยในกล่อง ✅ จริง หรือ ❌ เท็จ สังเกตตัวเชื่อม 'และ' (ต้องจริงทั้งคู่) กับ 'หรือ' (จริงอย่างน้อย 1 อย่าง)"
+  },
+  {
+    id: 3,
+    name: "ตรรกะความสัมพันธ์",
+    en: "Relational",
+    desc: "สังเกตรูปแบบความสัมพันธ์ในตารางระหว่าง 'จำนวนแบตเตอรี่' กับ 'ระยะทางที่เดินได้' แล้วหาคำตอบที่หายไป (2 ข้อ)",
+    tip: "🤏 จีบนิ้วลากป้ายคำตอบที่ถูกต้องไปวางทับช่องเครื่องหมาย '?' ในตาราง"
+  },
+  {
+    id: 4,
+    name: "ตรรกะการควบคุมตัวแปร",
+    en: "Controlling Variables",
+    desc: "เลือกชุดการทดลอง B ที่ยุติธรรม โดยเปลี่ยนเฉพาะ 'ตัวแปรต้น' ที่โจทย์ต้องการทดสอบ และคุมตัวแปรอื่นให้เหมือนชุด A (2 ข้อ)",
+    tip: "🤏 จีบนิ้วลากการ์ดการทดลองด้านล่างไปวางในช่อง 'ชุดเปรียบเทียบ B' (ต้องเหมือนกัน 2 ตัวแปร และต่างกันเฉพาะตัวที่โจทย์ถาม)"
+  },
+  {
+    id: 5,
+    name: "ตรรกะการผสมผสาน",
+    en: "Combinatorial",
+    desc: "ออกแบบชุดให้น้องแมวบอทจากหมวก 2 แบบ และแว่นตา 3 แบบ ให้ได้รูปแบบที่ 'ไม่ซ้ำกัน' ครบทั้ง 6 แบบ",
+    tip: "🤏 จีบนิ้วลาก (หรือจีบนิ้วเลือก) หมวก 1 ชิ้น และแว่นตา 1 ชิ้น ใส่น้องแมวบอท จากนั้นจีบนิ้วกดปุ่ม '📸 บันทึกชุดนี้' ทำจนครบ 6 แบบไม่ซ้ำ!"
+  },
+  {
+    id: 6,
+    name: "ตรรกะเชิงสัดส่วน",
+    en: "Proportional",
+    desc: "ผสมน้ำยาพลังงานให้ได้อัตราส่วนตรงตามสูตร โดยหยิบผลึกสีเหลืองใส่โหลทดลองให้พอดีกับผลึกสีฟ้าที่มีอยู่ (2 ข้อ)",
+    tip: "🤏 จีบนิ้วหยิบผลึกสีเหลืองจากถาดไปปล่อยลงในโหลทดลองทีละก้อน เมื่อครบตามสัดส่วนแล้ว กดปุ่ม '🧪 ผสมน้ำยา!'"
+  }
+];
+
+// =========================================================================
+// 3. WEBCAM + MEDIAPIPE HANDS ENGINE
+// =========================================================================
+var videoEl = document.getElementById("webcam");
+var gameCanvas = document.getElementById("gameCanvas");
+var ctx = gameCanvas.getContext("2d");
+var cursorCanvas = document.getElementById("cursorCanvas");
+var cctx = cursorCanvas.getContext("2d");
+
+var W = window.innerWidth;
+var H = window.innerHeight;
+var DPR = Math.min(window.devicePixelRatio || 1, 2);
+var videoRect = { ox: 0, oy: 0, dw: 1, dh: 1 };
+
+var currentStream = null;
+var availableCameras = [];
+var currentCameraIdx = 0;
+
+var hand = {
+  detected: false,
+  x: W / 2,
+  y: H / 2,
+  thumbX: W / 2,
+  thumbY: H / 2,
+  landmarks: null,
+  isPinching: false,
+  wasPinching: false,
+  lastClickTime: 0,
+  source: "none"
+};
+
+var handsModel = null;
+var isProcessingFrame = false;
+var mpLoopStarted = false;
+
+function sleep(ms) {
+  return new Promise(function(resolve) { setTimeout(resolve, ms); });
+}
+
+function resizeCanvases() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  var cvs = [gameCanvas, cursorCanvas];
+  for (var i = 0; i < cvs.length; i++) {
+    cvs[i].width = Math.floor(W * DPR);
+    cvs[i].height = Math.floor(H * DPR);
+    cvs[i].style.width = W + "px";
+    cvs[i].style.height = H + "px";
+  }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  cctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+  if (state.mode === "play" && state.stageData) {
+    layoutCurrentStage();
+  }
+}
+window.addEventListener("resize", resizeCanvases);
+resizeCanvases();
+
+function isInsideGoogleAppsScript() {
+  var host = (window.location && window.location.hostname) ? window.location.hostname : "";
+  return (
+    host.indexOf("googleusercontent.com") !== -1 ||
+    host.indexOf("script.google.com") !== -1 ||
+    (typeof google !== "undefined" && !!google.script)
+  );
+}
+
+function stopCurrentCamera() {
+  if (currentStream) {
+    var tracks = currentStream.getTracks();
+    for (var i = 0; i < tracks.length; i++) {
+      try { tracks[i].stop(); } catch (e) {}
+    }
+    currentStream = null;
+  }
+  videoEl.srcObject = null;
+  videoEl.classList.remove("ready");
+  state.camReady = false;
+}
+
+async function openBestCameraStream(preferredDeviceId) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw { name: "NotSupported", message: "เบราว์เซอร์ไม่รองรับ getUserMedia" };
+  }
+
+  var attempts = [];
+  if (preferredDeviceId) {
+    attempts.push({ video: { deviceId: { exact: preferredDeviceId } }, audio: false });
+  }
+  attempts.push({ video: { facingMode: { ideal: "user" }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  attempts.push({ video: { facingMode: "user" }, audio: false });
+  attempts.push({ video: true, audio: false });
+
+  var lastErr = null;
+  for (var i = 0; i < attempts.length; i++) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(attempts[i]);
+    } catch (err) {
+      lastErr = err;
+      if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError" || err.name === "SecurityError")) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr || { name: "UnknownError", message: "ไม่สามารถเปิดกล้องได้" };
+}
+
+function waitForVideoDimensions(video, timeoutMs) {
+  return new Promise(function(resolve) {
+    if (video.readyState >= 2 && video.videoWidth > 0) {
+      resolve(true);
+      return;
+    }
+    var done = false;
+    var finish = function() {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(video.videoWidth > 0);
+    };
+    var timer = setTimeout(finish, timeoutMs);
+    video.onloadedmetadata = finish;
+    video.onloadeddata = finish;
+  });
+}
+
+async function waitForMediaPipeScript(timeoutMs) {
+  var start = Date.now();
+  while (typeof window.Hands === "undefined") {
+    if (Date.now() - start > timeoutMs) return false;
+    await sleep(150);
+  }
+  return true;
+}
+
+async function initCameraAndMediaPipe(deviceId) {
+  var statusEl = document.getElementById("camStatus");
+  var ctrlRow = document.getElementById("camControlRow");
+  var switchBtn = document.getElementById("btnSwitchCam");
+
+  stopCurrentCamera();
+  state.camError = false;
+
+  var proto = window.location ? window.location.protocol : "";
+  var host = window.location ? window.location.hostname : "";
+  if (proto === "file:" || (!window.isSecureContext && host !== "localhost" && host !== "127.0.0.1")) {
+    state.camError = true;
+    ctrlRow.style.display = "grid";
+    statusEl.className = "cam-status warn";
+    statusEl.textContent = "⚠️ เปิดจากไฟล์ในเครื่องหรือ HTTP ไม่สามารถเปิดกล้องได้ กรุณาอัปโหลดไฟล์ index.html ขึ้น GitHub Pages (https://...)";
+    return;
+  }
+
+  try {
+    statusEl.className = "cam-status";
+    statusEl.textContent = "📷 กำลังขออนุญาตเปิดกล้องหน้า... (กด 'อนุญาต / Allow' หากมีหน้าต่างเด้งขึ้น)";
+
+    var stream = await openBestCameraStream(deviceId);
+    currentStream = stream;
+
+    videoEl.setAttribute("autoplay", "");
+    videoEl.setAttribute("playsinline", "");
+    videoEl.setAttribute("muted", "");
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+    videoEl.srcObject = stream;
+
+    await videoEl.play();
+    await waitForVideoDimensions(videoEl, 5000);
+
+    videoEl.classList.add("ready");
+    state.camReady = true;
+
+    try {
+      var devices = await navigator.mediaDevices.enumerateDevices();
+      availableCameras = devices.filter(function(d) { return d.kind === "videoinput"; });
+      if (availableCameras.length > 1) {
+        ctrlRow.style.display = "grid";
+        switchBtn.style.display = "inline-flex";
+      } else {
+        ctrlRow.style.display = "none";
+      }
+    } catch (e) {}
+
+    statusEl.textContent = "🤖 เปิดกล้องสำเร็จแล้ว! กำลังโหลด AI ตรวจจับมือ MediaPipe Hands...";
+    var mpLoaded = await waitForMediaPipeScript(12000);
+
+    if (mpLoaded && typeof window.Hands !== "undefined") {
+      if (!handsModel) {
+        handsModel = new window.Hands({
+          locateFile: function(file) {
+            return "https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/" + file;
+          }
+        });
+        handsModel.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 0,
+          minDetectionConfidence: 0.55,
+          minTrackingConfidence: 0.5
+        });
+        handsModel.onResults(onHandResults);
+      }
+      statusEl.className = "cam-status ready";
+      statusEl.textContent = "✅ กล้องและ AI พร้อมแล้ว! ยกมือขึ้นหน้ากล้องแล้วลองจีบนิ้วจับปลาเลย 🐾";
+      if (!mpLoopStarted) {
+        mpLoopStarted = true;
+        pumpVideoToMediaPipe();
+      }
+    } else {
+      ctrlRow.style.display = "grid";
+      statusEl.className = "cam-status warn";
+      statusEl.textContent = "⚠️ เปิดกล้องได้แล้ว แต่โหลด AI จาก CDN ไม่สำเร็จ (เช็กอินเทอร์เน็ตแล้วลองใหม่ หรือแตะหน้าจอเล่นได้เลย)";
+    }
   } catch (err) {
-    return ContentService
-      .createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } finally {
-    lock.releaseLock();
+    console.warn("Camera open failed:", err);
+    state.camError = true;
+    ctrlRow.style.display = "grid";
+    statusEl.className = "cam-status warn";
+
+    var errName = (err && err.name) ? err.name : "";
+    if (isInsideGoogleAppsScript()) {
+      statusEl.textContent = "⚠️ เว็บนี้เปิดอยู่ใน Google Apps Script ซึ่งระบบของ Google บล็อกสิทธิ์กล้องถาวร — วิธีแก้: นำไฟล์ index.html ไปวางบน GitHub Pages เพื่อเปิดกล้องจับมือ WebAR (ตอนนี้สามารถใช้เมาส์/นิ้วแตะเล่นทดสอบได้ทันที)";
+    } else if (errName === "NotAllowedError" || errName === "PermissionDeniedError" || errName === "SecurityError") {
+      statusEl.textContent = "⚠️ กล้องถูกบล็อกสิทธิ์ กรุณากดรูปกุญแจ/กล้องที่แถบเว็บด้านบน เลือก 'อนุญาตกล้อง (Allow)' แล้วกดปุ่มเปิดกล้องใหม่";
+    } else if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+      statusEl.textContent = "⚠️ ไม่พบกล้องในอุปกรณ์นี้ ระบบเปิดโหมดสัมผัสหน้าจอ/เมาส์ให้อัตโนมัติ";
+    } else if (errName === "NotReadableError" || errName === "TrackStartError") {
+      statusEl.textContent = "⚠️ กล้องถูกแอปหรือแท็บอื่นใช้งานอยู่ กรุณาปิดแอปอื่นที่ใช้กล้องแล้วกดเปิดกล้องใหม่";
+    } else {
+      statusEl.textContent = "⚠️ เปิดกล้องไม่สำเร็จ (" + (errName || "Error") + ") ลองกดเปิดกล้องใหม่ หรือแตะหน้าจอเล่นได้เลย";
+    }
   }
 }
 
-function doGet() {
-  return ContentService
-    .createTextOutput("Neko-Bot Logic Lab API is running! (พร้อมรับคะแนนจาก GitHub Pages แล้ว)")
-    .setMimeType(ContentService.MimeType.TEXT);
+async function pumpVideoToMediaPipe() {
+  if (state.camReady && handsModel && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && !isProcessingFrame) {
+    isProcessingFrame = true;
+    try {
+      await handsModel.send({ image: videoEl });
+    } catch (e) {}
+    isProcessingFrame = false;
+  }
+  requestAnimationFrame(pumpVideoToMediaPipe);
 }
+
+function updateVideoRect() {
+  if (!videoEl.videoWidth || !videoEl.videoHeight) {
+    videoRect.ox = 0; videoRect.oy = 0; videoRect.dw = W; videoRect.dh = H;
+    return;
+  }
+  var vw = videoEl.videoWidth;
+  var vh = videoEl.videoHeight;
+  var scale = Math.max(W / vw, H / vh);
+  videoRect.dw = vw * scale;
+  videoRect.dh = vh * scale;
+  videoRect.ox = (W - videoRect.dw) / 2;
+  videoRect.oy = (H - videoRect.dh) / 2;
+}
+
+function mapLandmarkToScreen(pt) {
+  return {
+    x: Math.max(0, Math.min(W, videoRect.ox + (1 - pt.x) * videoRect.dw)),
+    y: Math.max(0, Math.min(H, videoRect.oy + pt.y * videoRect.dh))
+  };
+}
+
+function onHandResults(results) {
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    var lm = results.multiHandLandmarks[0];
+    updateVideoRect();
+
+    var idxPt = mapLandmarkToScreen(lm[8]);
+    var thmPt = mapLandmarkToScreen(lm[4]);
+    var wrist = lm[0];
+    var midMcp = lm[9];
+
+    if (!hand.detected) {
+      hand.x = idxPt.x;
+      hand.y = idxPt.y;
+    } else {
+      hand.x = hand.x * 0.50 + idxPt.x * 0.50;
+      hand.y = hand.y * 0.50 + idxPt.y * 0.50;
+    }
+    hand.thumbX = thmPt.x;
+    hand.thumbY = thmPt.y;
+    hand.landmarks = lm;
+
+    var palmScale = Math.hypot(
+      (wrist.x - midMcp.x) * videoRect.dw,
+      (wrist.y - midMcp.y) * videoRect.dh
+    ) || 60;
+    var pinchDist = Math.hypot(idxPt.x - thmPt.x, idxPt.y - thmPt.y);
+    var ratio = pinchDist / palmScale;
+    var nextPinch = hand.isPinching ? (ratio < 0.48) : (ratio < 0.37);
+
+    hand.detected = true;
+    hand.source = "hand";
+    hand.isPinching = nextPinch;
+  } else {
+    if (hand.source === "hand") {
+      hand.detected = false;
+      hand.isPinching = false;
+      hand.landmarks = null;
+    }
+  }
+}
+
+function onPointerDown(e) {
+  if (state.mode !== "play" || state.modalOpen) return;
+  if (e.target && e.target.closest && e.target.closest("#hud")) return;
+  SoundFX.init();
+  hand.detected = true;
+  hand.source = "pointer";
+  hand.landmarks = null;
+  hand.x = e.clientX;
+  hand.y = e.clientY;
+  hand.isPinching = true;
+}
+function onPointerMove(e) {
+  if (hand.source !== "pointer" || !hand.isPinching) return;
+  hand.x = e.clientX;
+  hand.y = e.clientY;
+}
+function onPointerUp() {
+  if (hand.source === "pointer") {
+    hand.isPinching = false;
+  }
+}
+gameCanvas.addEventListener("pointerdown", onPointerDown);
+window.addEventListener("pointermove", onPointerMove);
+window.addEventListener("pointerup", onPointerUp);
+window.addEventListener("pointercancel", onPointerUp);
+
+function handleDomPinchInteraction(justPinched) {
+  var pinchables = document.querySelectorAll(".pinchable");
+  var hoveredEl = null;
+
+  for (var i = 0; i < pinchables.length; i++) {
+    var el = pinchables[i];
+    el.classList.remove("hand-hover");
+    var rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) continue;
+    var parentScreen = el.closest(".screen, .modal-overlay");
+    if (parentScreen && !parentScreen.classList.contains("active")) continue;
+    if (state.modalOpen && !el.closest(".modal-overlay")) continue;
+
+    var pad = 12;
+    if (
+      hand.detected &&
+      hand.source === "hand" &&
+      hand.x >= rect.left - pad &&
+      hand.x <= rect.right + pad &&
+      hand.y >= rect.top - pad &&
+      hand.y <= rect.bottom + pad
+    ) {
+      hoveredEl = el;
+    }
+  }
+
+  if (hoveredEl) {
+    hoveredEl.classList.add("hand-hover");
+    var now = performance.now();
+    if (justPinched && now - hand.lastClickTime > 480) {
+      hand.lastClickTime = now;
+      hoveredEl.click();
+    }
+  }
+}
+
+// =========================================================================
+// 4. CANVAS DRAWING HELPERS
+// =========================================================================
+function roundRect(c, x, y, w, h, r, fill, stroke, lineW) {
+  lineW = lineW || 3;
+  var tl, tr, br, bl;
+  if (Array.isArray(r)) {
+    tl = r[0]; tr = r[1]; br = r[2]; bl = r[3];
+  } else {
+    tl = r; tr = r; br = r; bl = r;
+  }
+  var maxR = Math.min(Math.abs(w) / 2, Math.abs(h) / 2);
+  tl = Math.min(tl, maxR); tr = Math.min(tr, maxR);
+  br = Math.min(br, maxR); bl = Math.min(bl, maxR);
+
+  c.beginPath();
+  c.moveTo(x + tl, y);
+  c.lineTo(x + w - tr, y);
+  c.quadraticCurveTo(x + w, y, x + w, y + tr);
+  c.lineTo(x + w, y + h - br);
+  c.quadraticCurveTo(x + w, y + h, x + w - br, y + h);
+  c.lineTo(x + bl, y + h);
+  c.quadraticCurveTo(x, y + h, x, y + h - bl);
+  c.lineTo(x, y + tl);
+  c.quadraticCurveTo(x, y, x + tl, y);
+  c.closePath();
+
+  if (fill) { c.fillStyle = fill; c.fill(); }
+  if (stroke) { c.strokeStyle = stroke; c.lineWidth = lineW; c.stroke(); }
+}
+
+function drawText(c, text, x, y, size, color, weight, align) {
+  c.fillStyle = color || "#3d3552";
+  c.font = (weight || "600") + " " + size + "px 'Prompt', sans-serif";
+  c.textAlign = align || "center";
+  c.textBaseline = "middle";
+  c.fillText(text, x, y);
+}
+
+function drawWrappedText(c, text, x, y, maxW, lineH, size, color, weight) {
+  c.fillStyle = color || "#3d3552";
+  c.font = (weight || "600") + " " + size + "px 'Prompt', sans-serif";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  var words = text.split(" ");
+  var line = "";
+  var lines = [];
+  for (var i = 0; i < words.length; i++) {
+    var w = words[i];
+    var test = line ? (line + " " + w) : w;
+    if (c.measureText(test).width > maxW && line) {
+      lines.push(line);
+      line = w;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  var startY = y - ((lines.length - 1) * lineH) / 2;
+  for (var j = 0; j < lines.length; j++) {
+    c.fillText(lines[j], x, startY + j * lineH);
+  }
+}
+
+function drawNekoBot(c, cx, cy, r, hatId, glassId) {
+  c.save();
+  c.translate(cx, cy);
+
+  c.fillStyle = "#ffffff";
+  c.strokeStyle = "#ff85a2";
+  c.lineWidth = Math.max(2.5, r * 0.08);
+  c.beginPath();
+  c.moveTo(-r * 0.72, -r * 0.35);
+  c.lineTo(-r * 0.85, -r * 1.05);
+  c.lineTo(-r * 0.22, -r * 0.78);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  c.beginPath();
+  c.moveTo(r * 0.72, -r * 0.35);
+  c.lineTo(r * 0.85, -r * 1.05);
+  c.lineTo(r * 0.22, -r * 0.78);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  c.fillStyle = "#ffc2d4";
+  c.beginPath();
+  c.moveTo(-r * 0.62, -r * 0.45);
+  c.lineTo(-r * 0.72, -r * 0.86);
+  c.lineTo(-r * 0.34, -r * 0.72);
+  c.closePath();
+  c.fill();
+
+  c.beginPath();
+  c.moveTo(r * 0.62, -r * 0.45);
+  c.lineTo(r * 0.72, -r * 0.86);
+  c.lineTo(r * 0.34, -r * 0.72);
+  c.closePath();
+  c.fill();
+
+  roundRect(c, -r, -r * 0.85, r * 2, r * 1.7, r * 0.55, "#ffffff", "#ff85a2", Math.max(2.5, r * 0.08));
+  roundRect(c, -r * 0.76, -r * 0.46, r * 1.52, r * 0.92, r * 0.28, "#31294a", "#a78bfa", Math.max(2, r * 0.05));
+
+  c.fillStyle = "#6ee7ff";
+  c.beginPath(); c.arc(-r * 0.32, -r * 0.04, r * 0.14, 0, Math.PI * 2); c.fill();
+  c.beginPath(); c.arc(r * 0.32, -r * 0.04, r * 0.14, 0, Math.PI * 2); c.fill();
+  c.fillStyle = "#ffffff";
+  c.beginPath(); c.arc(-r * 0.36, -r * 0.09, r * 0.05, 0, Math.PI * 2); c.fill();
+  c.beginPath(); c.arc(r * 0.28, -r * 0.09, r * 0.05, 0, Math.PI * 2); c.fill();
+
+  c.strokeStyle = "#ff9ebb";
+  c.lineWidth = Math.max(2, r * 0.06);
+  c.beginPath();
+  c.arc(-r * 0.08, r * 0.16, r * 0.08, 0, Math.PI);
+  c.arc(r * 0.08, r * 0.16, r * 0.08, 0, Math.PI);
+  c.stroke();
+
+  c.fillStyle = "rgba(255, 133, 162, 0.45)";
+  c.beginPath(); c.ellipse(-r * 0.55, r * 0.18, r * 0.12, r * 0.07, 0, 0, Math.PI * 2); c.fill();
+  c.beginPath(); c.ellipse(r * 0.55, r * 0.18, r * 0.12, r * 0.07, 0, 0, Math.PI * 2); c.fill();
+
+  if (hatId === "hat1") drawText(c, "🎩", 0, -r * 1.12, r * 0.95);
+  else if (hatId === "hat2") drawText(c, "🎀", 0, -r * 1.05, r * 0.95);
+
+  if (glassId === "g1") {
+    roundRect(c, -r * 0.62, -r * 0.24, r * 0.52, r * 0.36, 8, "#1e1b2e", "#ffd166", 2.5);
+    roundRect(c, r * 0.10, -r * 0.24, r * 0.52, r * 0.36, 8, "#1e1b2e", "#ffd166", 2.5);
+    c.beginPath(); c.moveTo(-r * 0.10, -r * 0.08); c.lineTo(r * 0.10, -r * 0.08); c.strokeStyle = "#ffd166"; c.lineWidth = 3; c.stroke();
+  } else if (glassId === "g2") {
+    c.strokeStyle = "#5cd6b3";
+    c.lineWidth = 3.5;
+    c.beginPath(); c.arc(-r * 0.34, -r * 0.05, r * 0.24, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.arc(r * 0.34, -r * 0.05, r * 0.24, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.moveTo(-r * 0.10, -r * 0.05); c.lineTo(r * 0.10, -r * 0.05); c.stroke();
+  } else if (glassId === "g3") {
+    drawShape(c, "star", -r * 0.34, -r * 0.05, r * 0.26, "#ffd166", "#ff85a2");
+    drawShape(c, "star", r * 0.34, -r * 0.05, r * 0.26, "#ffd166", "#ff85a2");
+    c.beginPath(); c.moveTo(-r * 0.10, -r * 0.05); c.lineTo(r * 0.10, -r * 0.05); c.strokeStyle = "#ff85a2"; c.lineWidth = 3; c.stroke();
+  }
+
+  c.restore();
+}
+
+function drawShape(c, shape, cx, cy, r, fill, stroke) {
+  stroke = stroke || "#ffffff";
+  c.save();
+  c.translate(cx, cy);
+  if (shape === "square") {
+    roundRect(c, -r * 0.85, -r * 0.85, r * 1.7, r * 1.7, 8, fill, stroke, 3);
+    c.restore();
+    return;
+  }
+  c.fillStyle = fill;
+  c.strokeStyle = stroke;
+  c.lineWidth = 3;
+  c.beginPath();
+  if (shape === "circle") {
+    c.arc(0, 0, r, 0, Math.PI * 2);
+  } else if (shape === "triangle") {
+    c.moveTo(0, -r);
+    c.lineTo(r * 0.95, r * 0.82);
+    c.lineTo(-r * 0.95, r * 0.82);
+    c.closePath();
+  } else if (shape === "star") {
+    for (var i = 0; i < 10; i++) {
+      var rad = i % 2 === 0 ? r : r * 0.45;
+      var ang = (i * Math.PI) / 5 - Math.PI / 2;
+      if (i === 0) c.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+      else c.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+    }
+    c.closePath();
+  } else if (shape === "heart") {
+    c.moveTo(0, r * 0.85);
+    c.bezierCurveTo(-r * 1.35, r * 0.1, -r * 1.05, -r * 1.0, 0, -r * 0.32);
+    c.bezierCurveTo(r * 1.05, -r * 1.0, r * 1.35, r * 0.1, 0, r * 0.85);
+  }
+  c.fill();
+  c.stroke();
+  c.restore();
+}
+
+function drawButton(c, btn) {
+  var hovered = hand.detected && hitRect(hand.x, hand.y, btn, 12);
+  var bg = btn.bg || "#ff85a2";
+  var shadow = btn.shadow || "#d9577e";
+  var yOff = hovered ? -2 : 0;
+  roundRect(c, btn.x, btn.y + 4, btn.w, btn.h, 16, shadow, null);
+  roundRect(c, btn.x, btn.y + yOff, btn.w, btn.h, 16, bg, hovered ? "#ffd166" : "#ffffff", hovered ? 4 : 2.5);
+  drawText(c, btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2 + yOff, btn.fontSize || 16, btn.color || "#ffffff", "700");
+}
+
+function hitRect(px, py, rect, pad) {
+  pad = (typeof pad === "number") ? pad : 16;
+  return (
+    px >= rect.x - pad &&
+    px <= rect.x + rect.w + pad &&
+    py >= rect.y - pad &&
+    py <= rect.y + rect.h + pad
+  );
+}
+
+// =========================================================================
+// 5. STAGE BUILDERS & LOGIC (ครบทั้ง 6 ด่าน)
+// =========================================================================
+
+// ---------- STAGE 1: ตรรกะการจัดลำดับ (Sequencing) ----------
+var STAGE1_QUESTIONS = [
+  {
+    prompt: "ข้อ 1/2: เรียงลำดับ 4 คำสั่ง พาน้องแมวบอทเดินหลบกำแพงไปเก็บปลา!",
+    start: { r: 2, c: 0 },
+    fish: { r: 0, c: 2 },
+    obstacles: [{ r: 2, c: 1 }, { r: 1, c: 1 }],
+    blocks: ["UP", "RIGHT", "UP", "RIGHT"]
+  },
+  {
+    prompt: "ข้อ 2/2: เส้นทางใหม่! เรียงลำดับ 4 ขั้นตอน พาน้องแมวบอทไปเก็บปลา!",
+    start: { r: 0, c: 0 },
+    fish: { r: 2, c: 2 },
+    obstacles: [{ r: 1, c: 0 }, { r: 0, c: 2 }, { r: 2, c: 1 }],
+    blocks: ["DOWN", "RIGHT", "DOWN", "RIGHT"]
+  }
+];
+var DIR_INFO = {
+  UP:    { label: "⬆️ ขึ้น",  dr: -1, dc: 0, color: "#6ec6ff" },
+  DOWN:  { label: "⬇️ ลง",   dr: 1,  dc: 0, color: "#a78bfa" },
+  LEFT:  { label: "⬅️ ซ้าย", dr: 0,  dc: -1, color: "#ffd166" },
+  RIGHT: { label: "➡️ ขวา",  dr: 0,  dc: 1, color: "#ff85a2" }
+};
+
+function initStage1(qIdx) {
+  var q = STAGE1_QUESTIONS[qIdx];
+  var d = {
+    type: 1,
+    q: q,
+    botPos: { r: q.start.r, c: q.start.c },
+    running: false,
+    slots: [null, null, null, null],
+    slotRects: [],
+    blocks: q.blocks.map(function(dir, i) {
+      return { id: i, dir: dir, inSlot: -1, x: 0, y: 0, w: 80, h: 48, homeX: 0, homeY: 0 };
+    }),
+    draggingId: null,
+    gridRect: { x: 0, y: 0, cell: 64 },
+    runBtn: { x: 0, y: 0, w: 180, h: 50, label: "▶️ รันคำสั่ง", bg: "#43cfa7", shadow: "#2b9c7c" },
+    resetBtn: { x: 0, y: 0, w: 110, h: 50, label: "🔄 ล้าง", bg: "#ff9ebb", shadow: "#d9577e" }
+  };
+  state.stageData = d;
+  layoutStage1();
+}
+
+function layoutStage1() {
+  var d = state.stageData;
+  var topY = 66;
+  var isPortrait = H > W;
+  var bannerH = 54;
+  var availH = H - topY - bannerH - 20;
+  var i;
+
+  if (isPortrait) {
+    var cell = Math.min(Math.floor((W - 48) / 3), Math.floor(availH * 0.44 / 3), 86);
+    var gridW = cell * 3;
+    d.gridRect = { x: (W - gridW) / 2, y: topY + bannerH + 10, cell: cell };
+
+    var slotY = d.gridRect.y + gridW + 24;
+    var bw = Math.min(Math.floor((W - 44) / 4), 92);
+    var bh = 52;
+    var gap = 8;
+    var totalW = bw * 4 + gap * 3;
+    var startX = (W - totalW) / 2;
+
+    d.slotRects = [];
+    for (i = 0; i < 4; i++) {
+      d.slotRects.push({ x: startX + i * (bw + gap), y: slotY, w: bw, h: bh });
+    }
+
+    var trayY = slotY + bh + 22;
+    for (i = 0; i < d.blocks.length; i++) {
+      var b = d.blocks[i];
+      b.w = bw; b.h = bh;
+      b.homeX = startX + i * (bw + gap);
+      b.homeY = trayY;
+      if (b.inSlot >= 0) {
+        b.x = d.slotRects[b.inSlot].x;
+        b.y = d.slotRects[b.inSlot].y;
+      } else if (d.draggingId !== b.id) {
+        b.x = b.homeX; b.y = b.homeY;
+      }
+    }
+
+    var btnY = Math.min(H - 64, trayY + bh + 18);
+    d.runBtn.x = W / 2 - 140; d.runBtn.y = btnY; d.runBtn.w = 175; d.runBtn.h = 48;
+    d.resetBtn.x = W / 2 + 45; d.resetBtn.y = btnY; d.resetBtn.w = 95; d.resetBtn.h = 48;
+  } else {
+    var cellL = Math.min(Math.floor((W * 0.42) / 3), Math.floor(availH * 0.82 / 3), 96);
+    var gridWL = cellL * 3;
+    d.gridRect = { x: W * 0.07, y: topY + bannerH + (availH - gridWL) / 2, cell: cellL };
+
+    var rightX = d.gridRect.x + gridWL + 28;
+    var rightW = W - rightX - 24;
+    var bwL = Math.min(Math.floor((rightW - 24) / 4), 108);
+    var bhL = 54;
+    var gapL = 8;
+    var totalWL = bwL * 4 + gapL * 3;
+    var startXL = rightX + (rightW - totalWL) / 2;
+
+    var slotYL = topY + bannerH + availH * 0.18;
+    d.slotRects = [];
+    for (i = 0; i < 4; i++) {
+      d.slotRects.push({ x: startXL + i * (bwL + gapL), y: slotYL, w: bwL, h: bhL });
+    }
+
+    var trayYL = slotYL + bhL + 34;
+    for (i = 0; i < d.blocks.length; i++) {
+      var bL = d.blocks[i];
+      bL.w = bwL; bL.h = bhL;
+      bL.homeX = startXL + i * (bwL + gapL);
+      bL.homeY = trayYL;
+      if (bL.inSlot >= 0) {
+        bL.x = d.slotRects[bL.inSlot].x;
+        bL.y = d.slotRects[bL.inSlot].y;
+      } else if (d.draggingId !== bL.id) {
+        bL.x = bL.homeX; bL.y = bL.homeY;
+      }
+    }
+
+    var btnYL = trayYL + bhL + 28;
+    d.runBtn.x = rightX + rightW / 2 - 140; d.runBtn.y = btnYL; d.runBtn.w = 175; d.runBtn.h = 50;
+    d.resetBtn.x = rightX + rightW / 2 + 45; d.resetBtn.y = btnYL; d.resetBtn.w = 95; d.resetBtn.h = 50;
+  }
+}
+
+async function runStage1Sequence() {
+  var d = state.stageData;
+  if (d.running) return;
+  if (d.slots.indexOf(null) !== -1) {
+    SoundFX.wrong();
+    showFeedback(false, "ยังไม่ครบ 4 ช่อง!", "กรุณาหยิบบล็อกคำสั่งวางให้ครบทั้ง 4 ช่องก่อนกดรันคำสั่งนะ 🐾", function() {});
+    return;
+  }
+
+  d.running = true;
+  d.botPos = { r: d.q.start.r, c: d.q.start.c };
+  SoundFX.click();
+
+  for (var step = 0; step < 4; step++) {
+    await sleep(420);
+    var slotBlockId = d.slots[step];
+    var block = d.blocks.find(function(b) { return b.id === slotBlockId; });
+    var info = DIR_INFO[block.dir];
+    var nr = d.botPos.r + info.dr;
+    var nc = d.botPos.c + info.dc;
+
+    var outOfBounds = nr < 0 || nr > 2 || nc < 0 || nc > 2;
+    var hitObs = d.q.obstacles.some(function(o) { return o.r === nr && o.c === nc; });
+
+    if (outOfBounds || hitObs) {
+      d.running = false;
+      state.hadMistakeThisQ = true;
+      SoundFX.wrong();
+      var reason = outOfBounds
+        ? ("ขั้นตอนที่ " + (step + 1) + " (" + info.label + ") น้องแมวบอทเดินออกนอกตาราง!")
+        : ("ขั้นตอนที่ " + (step + 1) + " (" + info.label + ") น้องแมวบอทชนสิ่งกีดขวาง 🧱!");
+      showFeedback(
+        false,
+        "เกือบถูกแล้ว ลองจัดลำดับใหม่นะ!",
+        reason + "\nคำแนะนำ: ลองดูตำแหน่งน้องแมวบอททีละก้าว แล้วหลบช่องที่มีกำแพง 🧱 เพื่อเดินไปหาปลา 🐟",
+        function() { d.botPos = { r: d.q.start.r, c: d.q.start.c }; }
+      );
+      return;
+    }
+    d.botPos = { r: nr, c: nc };
+    SoundFX.grab();
+  }
+
+  await sleep(320);
+  d.running = false;
+  if (d.botPos.r === d.q.fish.r && d.botPos.c === d.q.fish.c) {
+    completeQuestion(true, "เยี่ยมมาก! น้องแมวบอทเดินตามลำดับอัลกอริทึมไปเก็บปลา 🐟 ได้สำเร็จ!");
+  } else {
+    state.hadMistakeThisQ = true;
+    SoundFX.wrong();
+    showFeedback(
+      false,
+      "ยังเดินไปไม่ถึงปลา 🐟",
+      "น้องแมวบอทเดินครบ 4 ก้าวแล้วแต่ยังไม่ถึงตำแหน่งปลา ลองสลับลำดับบล็อกแล้วรันใหม่อีกครั้งนะ!",
+      function() { d.botPos = { r: d.q.start.r, c: d.q.start.c }; }
+    );
+  }
+}
+
+// ---------- STAGE 2: ตรรกะของประพจน์ (Propositional) ----------
+var STAGE2_QUESTIONS = [
+  {
+    ruleText: 'เงื่อนไขข้อ 1/2: ต้องเป็น "สีชมพู และ รูปดาว"',
+    hintLogic: 'ตัวเชื่อม "และ (AND)" จะเป็นจริงก็ต่อเมื่อตรงเงื่อนไขทั้งสีชมพูและรูปดาวพร้อมกัน',
+    items: [
+      { id: 0, colorName: "สีชมพู", color: "#ff7aa2", shape: "star",   shapeName: "ดาว",   ans: true },
+      { id: 1, colorName: "สีชมพู", color: "#ff7aa2", shape: "circle", shapeName: "วงกลม", ans: false },
+      { id: 2, colorName: "สีฟ้า",  color: "#56b9ff", shape: "star",   shapeName: "ดาว",   ans: false }
+    ]
+  },
+  {
+    ruleText: 'เงื่อนไขข้อ 2/2: ต้องเป็น "สีฟ้า หรือ รูปหัวใจ"',
+    hintLogic: 'ตัวเชื่อม "หรือ (OR)" จะเป็นจริงเมื่อตรงอย่างใดอย่างหนึ่ง (เป็นสีฟ้าก็ได้ หรือเป็นรูปหัวใจก็ได้)',
+    items: [
+      { id: 0, colorName: "สีฟ้า",    color: "#56b9ff", shape: "square",   shapeName: "สี่เหลี่ยม", ans: true },
+      { id: 1, colorName: "สีเหลือง", color: "#ffd166", shape: "heart",    shapeName: "หัวใจ",    ans: true },
+      { id: 2, colorName: "สีชมพู",   color: "#ff7aa2", shape: "triangle", shapeName: "สามเหลี่ยม", ans: false }
+    ]
+  }
+];
+
+function initStage2(qIdx) {
+  var q = STAGE2_QUESTIONS[qIdx];
+  var d = {
+    type: 2,
+    q: q,
+    items: q.items.map(function(it) {
+      return {
+        id: it.id, colorName: it.colorName, color: it.color,
+        shape: it.shape, shapeName: it.shapeName, ans: it.ans,
+        sorted: false, x: 0, y: 0, w: 88, h: 88, homeX: 0, homeY: 0
+      };
+    }),
+    draggingId: null,
+    binTrue: { x: 0, y: 0, w: 160, h: 140 },
+    binFalse: { x: 0, y: 0, w: 160, h: 140 }
+  };
+  state.stageData = d;
+  layoutStage2();
+}
+
+function layoutStage2() {
+  var d = state.stageData;
+  var topY = 66;
+  var bannerH = 62;
+  var availH = H - topY - bannerH - 20;
+
+  var binW = Math.min(Math.floor((W - 44) / 2), 230);
+  var binH = Math.min(Math.floor(availH * 0.44), 170);
+  var binY = topY + bannerH + 16;
+  var gap = Math.min(24, W * 0.05);
+  var totalBinW = binW * 2 + gap;
+
+  d.binTrue  = { x: (W - totalBinW) / 2, y: binY, w: binW, h: binH };
+  d.binFalse = { x: (W - totalBinW) / 2 + binW + gap, y: binY, w: binW, h: binH };
+
+  var itemSize = Math.min(Math.floor((W - 56) / 3), 108);
+  var itemGap = Math.min(20, (W - itemSize * 3) / 4);
+  var startX = (W - (itemSize * 3 + itemGap * 2)) / 2;
+  var itemY = binY + binH + Math.max(26, availH * 0.14);
+
+  for (var i = 0; i < d.items.length; i++) {
+    var it = d.items[i];
+    it.w = itemSize;
+    it.h = itemSize;
+    it.homeX = startX + i * (itemSize + itemGap);
+    it.homeY = itemY;
+    if (d.draggingId !== it.id) {
+      it.x = it.homeX;
+      it.y = it.homeY;
+    }
+  }
+}
+
+// ---------- STAGE 3: ตรรกะความสัมพันธ์ (Relational) ----------
+var STAGE3_QUESTIONS = [
+  {
+    prompt: "ข้อ 1/2: สังเกตความสัมพันธ์ แล้วลากป้ายคำตอบไปวางในช่อง '?'",
+    rows: [
+      { bat: "🔋 1 ก้อน", dist: "5 เมตร" },
+      { bat: "🔋 2 ก้อน", dist: "10 เมตร" },
+      { bat: "🔋 3 ก้อน", dist: "15 เมตร" },
+      { bat: "🔋 4 ก้อน", dist: "?" }
+    ],
+    options: ["18 เมตร", "20 เมตร", "25 เมตร"],
+    answer: "20 เมตร",
+    explain: "แบตเตอรี่ 1 ก้อน เดินได้ 5 เมตร (เพิ่มขึ้นทีละ 5 เท่า) ดังนั้น 4 ก้อน จะเดินได้ 4 × 5 = 20 เมตร"
+  },
+  {
+    prompt: "ข้อ 2/2: ลองหาความสัมพันธ์ใหม่! 6 ก้อนจะเดินได้กี่เมตร?",
+    rows: [
+      { bat: "🔋 1 ก้อน", dist: "6 เมตร" },
+      { bat: "🔋 3 ก้อน", dist: "18 เมตร" },
+      { bat: "🔋 5 ก้อน", dist: "30 เมตร" },
+      { bat: "🔋 6 ก้อน", dist: "?" }
+    ],
+    options: ["32 เมตร", "36 เมตร", "42 เมตร"],
+    answer: "36 เมตร",
+    explain: "แบตเตอรี่ 1 ก้อน เดินได้ 6 เมตร (คูณด้วย 6) ดังนั้น 6 ก้อน จะเดินได้ 6 × 6 = 36 เมตร"
+  }
+];
+
+function initStage3(qIdx) {
+  var q = STAGE3_QUESTIONS[qIdx];
+  var d = {
+    type: 3,
+    q: q,
+    dropZone: { x: 0, y: 0, w: 120, h: 48 },
+    tableRect: { x: 0, y: 0, w: 320, h: 220, rowH: 44 },
+    tags: q.options.map(function(text, i) {
+      return { id: i, text: text, x: 0, y: 0, w: 105, h: 52, homeX: 0, homeY: 0 };
+    }),
+    draggingId: null
+  };
+  state.stageData = d;
+  layoutStage3();
+}
+
+function layoutStage3() {
+  var d = state.stageData;
+  var topY = 66;
+  var bannerH = 54;
+  var availH = H - topY - bannerH - 20;
+
+  var tw = Math.min(W - 32, 420);
+  var rowH = Math.min(Math.floor((availH * 0.62) / 5), 52);
+  var th = rowH * 5;
+  var tx = (W - tw) / 2;
+  var ty = topY + bannerH + 14;
+
+  d.tableRect = { x: tx, y: ty, w: tw, h: th, rowH: rowH };
+  d.dropZone = { x: tx + tw / 2 + 8, y: ty + rowH * 4 + 4, w: tw / 2 - 16, h: rowH - 8 };
+
+  var tagW = Math.min(Math.floor((W - 48) / 3), 130);
+  var tagH = 54;
+  var gap = 12;
+  var totalW = tagW * 3 + gap * 2;
+  var startX = (W - totalW) / 2;
+  var tagY = ty + th + Math.max(24, availH * 0.1);
+
+  for (var i = 0; i < d.tags.length; i++) {
+    var t = d.tags[i];
+    t.w = tagW; t.h = tagH;
+    t.homeX = startX + i * (tagW + gap);
+    t.homeY = tagY;
+    if (d.draggingId !== t.id) {
+      t.x = t.homeX; t.y = t.homeY;
+    }
+  }
+}
+
+// ---------- STAGE 4: ตรรกะการควบคุมตัวแปร (Controlling Variables) ----------
+var STAGE4_QUESTIONS = [
+  {
+    prompt: 'ข้อ 1/2: ต้องการทดสอบว่า "ประเภทล้อ" มีผลต่อความเร็วหรือไม่',
+    targetVar: "ประเภทล้อ",
+    refA: { wheel: "⚫ ล้อยาง", bat: "🔋 แบตเบา", road: "🛣️ พื้นเรียบ" },
+    choices: [
+      { id: 0, wheel: "⚪ ล้อพลาสติก", bat: "🔋 แบตเบา",  road: "🛣️ พื้นเรียบ", ok: true,  reason: "ถูกต้อง! เปลี่ยนเฉพาะประเภทล้อ และควบคุมน้ำหนักแบตกับพื้นผิวให้เหมือนชุด A" },
+      { id: 1, wheel: "⚪ ล้อพลาสติก", bat: "🪫 แบตหนัก", road: "🛣️ พื้นเรียบ", ok: false, reason: "ชุดนี้เปลี่ยนทั้ง 'ประเภทล้อ' และ 'น้ำหนักแบต' พร้อมกัน 2 อย่าง ทำให้สรุปไม่ได้ว่าผลเกิดจากล้อหรือแบต!" },
+      { id: 2, wheel: "⚫ ล้อยาง",     bat: "🔋 แบตเบา",  road: "🌿 พื้นหญ้า",  ok: false, reason: "ชุดนี้ใช้ล้อชนิดเดียวกัน แต่ดันเปลี่ยน 'พื้นผิวถนน' จึงไม่ได้ทดสอบเรื่องประเภทล้อ!" }
+    ]
+  },
+  {
+    prompt: 'ข้อ 2/2: ต้องการทดสอบว่า "พื้นผิวถนน" มีผลต่อระยะทางหรือไม่',
+    targetVar: "พื้นผิวถนน",
+    refA: { wheel: "⚪ ล้อพลาสติก", bat: "🪫 แบตหนัก", road: "🌿 พื้นหญ้า" },
+    choices: [
+      { id: 0, wheel: "⚫ ล้อยาง",     bat: "🪫 แบตหนัก", road: "🛣️ พื้นเรียบ", ok: false, reason: "ชุดนี้เปลี่ยนทั้ง 'ประเภทล้อ' และ 'พื้นผิวถนน' พร้อมกัน ทำให้การทดลองไม่ยุติธรรม!" },
+      { id: 1, wheel: "⚪ ล้อพลาสติก", bat: "🪫 แบตหนัก", road: "🛣️ พื้นเรียบ", ok: true,  reason: "เยี่ยมมาก! เปลี่ยนเฉพาะพื้นผิวถนน ส่วนล้อและน้ำหนักแบตคงเดิมเหมือนชุด A ทุกประการ" },
+      { id: 2, wheel: "⚪ ล้อพลาสติก", bat: "🔋 แบตเบา",  road: "🌿 พื้นหญ้า",  ok: false, reason: "ชุดนี้พื้นผิวถนนเหมือนชุด A เลย แต่ไปเปลี่ยนน้ำหนักแบตแทน ลองเลือกชุดที่เปลี่ยนเฉพาะพื้นผิวถนนนะ!" }
+    ]
+  }
+];
+
+function initStage4(qIdx) {
+  var q = STAGE4_QUESTIONS[qIdx];
+  var d = {
+    type: 4,
+    q: q,
+    boxA: { x: 0, y: 0, w: 160, h: 120 },
+    boxB: { x: 0, y: 0, w: 160, h: 120 },
+    cards: q.choices.map(function(c) {
+      return {
+        id: c.id, wheel: c.wheel, bat: c.bat, road: c.road,
+        ok: c.ok, reason: c.reason,
+        x: 0, y: 0, w: 110, h: 112, homeX: 0, homeY: 0
+      };
+    }),
+    draggingId: null
+  };
+  state.stageData = d;
+  layoutStage4();
+}
+
+function layoutStage4() {
+  var d = state.stageData;
+  var topY = 66;
+  var bannerH = 56;
+  var availH = H - topY - bannerH - 18;
+
+  var boxW = Math.min(Math.floor((W - 44) / 2), 210);
+  var boxH = Math.min(Math.floor(availH * 0.42), 138);
+  var gapTop = Math.min(20, W * 0.04);
+  var topStartX = (W - (boxW * 2 + gapTop)) / 2;
+  var boxY = topY + bannerH + 12;
+
+  d.boxA = { x: topStartX, y: boxY, w: boxW, h: boxH };
+  d.boxB = { x: topStartX + boxW + gapTop, y: boxY, w: boxW, h: boxH };
+
+  var cw = Math.min(Math.floor((W - 36) / 3), 160);
+  var ch = Math.min(Math.floor(availH * 0.42), 132);
+  var cGap = Math.min(14, (W - cw * 3) / 4);
+  var cStartX = (W - (cw * 3 + cGap * 2)) / 2;
+  var cy = boxY + boxH + Math.max(24, availH * 0.08);
+
+  for (var i = 0; i < d.cards.length; i++) {
+    var card = d.cards[i];
+    card.w = cw; card.h = ch;
+    card.homeX = cStartX + i * (cw + cGap);
+    card.homeY = cy;
+    if (d.draggingId !== card.id) {
+      card.x = card.homeX; card.y = card.homeY;
+    }
+  }
+}
+
+// ---------- STAGE 5: ตรรกะการผสมผสาน (Combinatorial) ----------
+var HATS = [
+  { id: "hat1", icon: "🎩", name: "หมวกทรงสูง" },
+  { id: "hat2", icon: "🎀", name: "โบว์ชมพู" }
+];
+var GLASSES = [
+  { id: "g1", icon: "🕶️", name: "แว่นกันแดด" },
+  { id: "g2", icon: "👓", name: "แว่นสายตา" },
+  { id: "g3", icon: "⭐", name: "แว่นรูปดาว" }
+];
+
+function initStage5() {
+  var items = [];
+  for (var i = 0; i < HATS.length; i++) {
+    items.push({ id: HATS[i].id, icon: HATS[i].icon, name: HATS[i].name, kind: "hat", idx: i, x: 0, y: 0, w: 80, h: 56, homeX: 0, homeY: 0 });
+  }
+  for (var j = 0; j < GLASSES.length; j++) {
+    items.push({ id: GLASSES[j].id, icon: GLASSES[j].icon, name: GLASSES[j].name, kind: "glass", idx: j, x: 0, y: 0, w: 80, h: 56, homeX: 0, homeY: 0 });
+  }
+  var d = {
+    type: 5,
+    selectedHat: null,
+    selectedGlass: null,
+    combos: [],
+    duplicateCount: 0,
+    nekoZone: { x: 0, y: 0, w: 160, h: 160 },
+    tableZone: { x: 0, y: 0, w: 160, h: 160 },
+    items: items,
+    draggingId: null,
+    saveBtn: { x: 0, y: 0, w: 160, h: 46, label: "📸 บันทึกชุดนี้", bg: "#43cfa7", shadow: "#2b9c7c" }
+  };
+  state.stageData = d;
+  layoutStage5();
+}
+
+function layoutStage5() {
+  var d = state.stageData;
+  var topY = 66;
+  var bannerH = 48;
+  var availH = H - topY - bannerH - 16;
+
+  var panelGap = 12;
+  var leftW = Math.min(Math.floor((W - 36) * 0.50), 230);
+  var rightW = Math.min(Math.floor((W - 36) * 0.46), 230);
+  var totalTopW = leftW + rightW + panelGap;
+  var topStartX = (W - totalTopW) / 2;
+  var panelH = Math.min(Math.floor(availH * 0.48), 210);
+  var panelY = topY + bannerH + 8;
+
+  d.nekoZone = { x: topStartX, y: panelY, w: leftW, h: panelH };
+  d.tableZone = { x: topStartX + leftW + panelGap, y: panelY, w: rightW, h: panelH };
+
+  d.saveBtn.x = d.nekoZone.x + 8;
+  d.saveBtn.y = panelY + panelH + 10;
+  d.saveBtn.w = d.nekoZone.w - 16;
+  d.saveBtn.h = 46;
+
+  var trayTop = panelY + panelH + 68;
+  var hatW = Math.min(Math.floor((W - 48) / 2), 150);
+  var hatH = Math.min(54, Math.max(42, Math.floor((H - trayTop - 22) / 2)));
+  var hatStartX = (W - (hatW * 2 + 12)) / 2;
+
+  var glW = Math.min(Math.floor((W - 56) / 3), 130);
+  var glStartX = (W - (glW * 3 + 20)) / 2;
+
+  for (var i = 0; i < d.items.length; i++) {
+    var it = d.items[i];
+    if (it.kind === "hat") {
+      it.w = hatW; it.h = hatH;
+      it.homeX = hatStartX + it.idx * (hatW + 12);
+      it.homeY = trayTop;
+    } else {
+      it.w = glW; it.h = hatH;
+      it.homeX = glStartX + it.idx * (glW + 10);
+      it.homeY = trayTop + hatH + 10;
+    }
+    if (d.draggingId !== it.id) {
+      it.x = it.homeX; it.y = it.homeY;
+    }
+  }
+}
+
+function saveStage5Combo() {
+  var d = state.stageData;
+  if (!d.selectedHat || !d.selectedGlass) {
+    SoundFX.wrong();
+    showFeedback(false, "ยังแต่งตัวไม่ครบ!", "กรุณาเลือกทั้ง 'หมวก 1 ชิ้น' และ 'แว่นตา 1 ชิ้น' ให้น้องแมวบอทก่อนบันทึกนะ 🐱", function() {});
+    return;
+  }
+  var exists = d.combos.some(function(c) {
+    return c.hatId === d.selectedHat && c.glassId === d.selectedGlass;
+  });
+  if (exists) {
+    d.duplicateCount++;
+    SoundFX.wrong();
+    showFeedback(
+      false,
+      "ชุดนี้ซ้ำกับที่เคยสร้างแล้ว!",
+      "ลองดูใน 'ตารางชุดที่สร้างแล้ว' ด้านข้าง แล้วจับคู่หมวกกับแว่นตาแบบใหม่ที่ยังไม่เคยมีดูนะ!",
+      function() {}
+    );
+    return;
+  }
+
+  var hatObj = HATS.find(function(h) { return h.id === d.selectedHat; });
+  var glObj = GLASSES.find(function(g) { return g.id === d.selectedGlass; });
+  d.combos.push({ hatId: hatObj.id, glassId: glObj.id, hatIcon: hatObj.icon, glassIcon: glObj.icon });
+  SoundFX.correct();
+
+  if (d.combos.length >= 6) {
+    var pts = d.duplicateCount <= 1 ? 2 : (d.duplicateCount <= 3 ? 1 : 0);
+    state.scores[4] = pts;
+    updateHud();
+    SoundFX.stageClear();
+    showFeedback(
+      true,
+      "ครบทั้ง 6 แบบแล้ว! (+" + pts + " คะแนน)",
+      "สุดยอด! หมวก 2 แบบ × แว่นตา 3 แบบ = สร้างชุดไม่ซ้ำกันได้ทั้งหมด 6 แบบ (ทำซ้ำ " + d.duplicateCount + " ครั้ง)",
+      function() { nextStage(); }
+    );
+  }
+}
+
+// ---------- STAGE 6: ตรรกะเชิงสัดส่วน (Proportional) ----------
+var STAGE6_QUESTIONS = [
+  {
+    prompt: "ข้อ 1/2: สูตรเดิม 💎สีฟ้า 2 ก้อน ต่อ ⭐สีเหลือง 3 ก้อน",
+    sub: "ในโหลมีสีฟ้า 4 ก้อน ต้องหยิบสีเหลืองใส่กี่ก้อน?",
+    blueCount: 4,
+    targetYellow: 6,
+    explain: "สีฟ้าเพิ่มจาก 2 เป็น 4 ก้อน (เพิ่มเป็น 2 เท่า) ดังนั้นสีเหลืองจึงต้องเพิ่มเป็น 2 เท่า จาก 3 × 2 = 6 ก้อน"
+  },
+  {
+    prompt: "ข้อ 2/2: สูตรเดิม 💎สีฟ้า 3 ก้อน ต่อ ⭐สีเหลือง 2 ก้อน",
+    sub: "ในโหลมีสีฟ้า 6 ก้อน ต้องหยิบสีเหลืองใส่กี่ก้อน?",
+    blueCount: 6,
+    targetYellow: 4,
+    explain: "สีฟ้าเพิ่มจาก 3 เป็น 6 ก้อน (เพิ่มเป็น 2 เท่า) ดังนั้นสีเหลืองจึงต้องเพิ่มเป็น 2 เท่า จาก 2 × 2 = 4 ก้อน"
+  }
+];
+
+function initStage6(qIdx) {
+  var q = STAGE6_QUESTIONS[qIdx];
+  var d = {
+    type: 6,
+    q: q,
+    yellowInJar: 0,
+    draggingCrystal: false,
+    crystalPos: { x: 0, y: 0 },
+    jarRect: { x: 0, y: 0, w: 180, h: 170 },
+    supplyRect: { x: 0, y: 0, w: 140, h: 90 },
+    removeBtn: { x: 0, y: 0, w: 135, h: 46, label: "↩️ เอาออก 1", bg: "#ff9ebb", shadow: "#d9577e" },
+    mixBtn: { x: 0, y: 0, w: 165, h: 48, label: "🧪 ผสมน้ำยา!", bg: "#43cfa7", shadow: "#2b9c7c" }
+  };
+  state.stageData = d;
+  layoutStage6();
+}
+
+function layoutStage6() {
+  var d = state.stageData;
+  var topY = 66;
+  var bannerH = 68;
+  var availH = H - topY - bannerH - 18;
+  var isPortrait = H > W;
+
+  if (isPortrait) {
+    var jarW = Math.min(W - 60, 230);
+    var jarH = Math.min(Math.floor(availH * 0.44), 190);
+    d.jarRect = { x: (W - jarW) / 2, y: topY + bannerH + 12, w: jarW, h: jarH };
+
+    var supY = d.jarRect.y + jarH + 20;
+    d.supplyRect = { x: W / 2 - 140, y: supY, w: 155, h: 86 };
+    d.removeBtn.x = W / 2 + 25; d.removeBtn.y = supY + 20; d.removeBtn.w = 118; d.removeBtn.h = 48;
+    d.mixBtn.x = (W - 210) / 2; d.mixBtn.y = Math.min(H - 64, supY + 102); d.mixBtn.w = 210; d.mixBtn.h = 50;
+  } else {
+    var jarWL = Math.min(W * 0.34, 240);
+    var jarHL = Math.min(availH * 0.72, 210);
+    d.jarRect = { x: W * 0.14, y: topY + bannerH + (availH - jarHL) / 2, w: jarWL, h: jarHL };
+
+    var rx = d.jarRect.x + jarWL + 34;
+    var rw = Math.min(W - rx - 24, 260);
+    d.supplyRect = { x: rx, y: d.jarRect.y, w: rw, h: 90 };
+    d.removeBtn.x = rx; d.removeBtn.y = d.jarRect.y + 102; d.removeBtn.w = rw * 0.46; d.removeBtn.h = 48;
+    d.mixBtn.x = rx + rw * 0.50; d.mixBtn.y = d.jarRect.y + 102; d.mixBtn.w = rw * 0.50; d.mixBtn.h = 48;
+  }
+}
+
+function checkStage6Mix() {
+  var d = state.stageData;
+  if (d.yellowInJar === d.q.targetYellow) {
+    completeQuestion(true, "อัตราส่วนเป๊ะเลย! " + d.q.explain);
+  } else {
+    state.hadMistakeThisQ = true;
+    SoundFX.wrong();
+    var diff = d.yellowInJar < d.q.targetYellow ? "น้อยเกินไป" : "มากเกินไป";
+    showFeedback(
+      false,
+      "น้ำยายังไม่สมดุล! (สีเหลือง" + diff + ")",
+      "ตอนนี้ใส่สีเหลืองไป " + d.yellowInJar + " ก้อน\nคำแนะนำ: ลองดูว่าผลึกสีฟ้าเพิ่มขึ้นเป็นกี่เท่าจากสูตรเดิม แล้วคูณจำนวนสีเหลืองด้วยเลขเดียวกันนะ!",
+      function() {}
+    );
+  }
+}
+
+// =========================================================================
+// 6. STAGE PROGRESSION & SCORING
+// =========================================================================
+function layoutCurrentStage() {
+  var s = state.stageIndex + 1;
+  if (s === 1) layoutStage1();
+  else if (s === 2) layoutStage2();
+  else if (s === 3) layoutStage3();
+  else if (s === 4) layoutStage4();
+  else if (s === 5) layoutStage5();
+  else if (s === 6) layoutStage6();
+}
+
+function startStage(stageIdx) {
+  state.stageIndex = stageIdx;
+  state.questionIndex = 0;
+  state.hadMistakeThisQ = false;
+  loadQuestion(stageIdx, 0);
+  updateHud();
+  showStageIntro(stageIdx);
+}
+
+function loadQuestion(stageIdx, qIdx) {
+  state.questionIndex = qIdx;
+  state.hadMistakeThisQ = false;
+  if (stageIdx === 0) initStage1(qIdx);
+  else if (stageIdx === 1) initStage2(qIdx);
+  else if (stageIdx === 2) initStage3(qIdx);
+  else if (stageIdx === 3) initStage4(qIdx);
+  else if (stageIdx === 4) initStage5();
+  else if (stageIdx === 5) initStage6(qIdx);
+  updateHud();
+}
+
+function completeQuestion(isCorrect, message) {
+  var pts = state.hadMistakeThisQ ? 0 : 1;
+  state.scores[state.stageIndex] += pts;
+  updateHud();
+
+  var isLastQ = state.questionIndex >= 1;
+  if (isLastQ) SoundFX.stageClear();
+  else SoundFX.correct();
+
+  var ptBadge = pts === 1 ? " (+1 คะแนน)" : " (เรียนรู้สำเร็จ!)";
+  var heading = (isLastQ ? ("ผ่านด่านที่ " + (state.stageIndex + 1) + " แล้ว!") : "ถูกต้องเก่งมาก!") + ptBadge;
+  showFeedback(true, heading, message, function() {
+    if (!isLastQ) {
+      loadQuestion(state.stageIndex, state.questionIndex + 1);
+    } else {
+      nextStage();
+    }
+  });
+}
+
+function nextStage() {
+  if (state.stageIndex < 5) {
+    startStage(state.stageIndex + 1);
+  } else {
+    showSummary();
+  }
+}
+
+function updateHud() {
+  var meta = STAGE_META[state.stageIndex];
+  var total = 0;
+  for (var i = 0; i < state.scores.length; i++) total += state.scores[i];
+  document.getElementById("hudStage").textContent = "🐾 ด่าน " + meta.id + "/6: " + meta.name;
+  document.getElementById("hudScore").textContent = "⭐ " + total + " / 12";
+}
+
+function showStageIntro(idx) {
+  var meta = STAGE_META[idx];
+  state.modalOpen = true;
+  document.getElementById("introBadge").textContent = "ด่านที่ " + meta.id + " / 6 (" + meta.en + ")";
+  document.getElementById("introTitle").textContent = meta.name;
+  document.getElementById("introDesc").textContent = meta.desc;
+  document.getElementById("introTip").textContent = meta.tip;
+  document.getElementById("modalIntro").classList.add("active");
+}
+
+function showFeedback(isOk, title, text, callback) {
+  state.modalOpen = true;
+  state.feedbackCallback = callback;
+  document.getElementById("fbIcon").textContent = isOk ? "🎉🐱" : "💡🐱";
+  document.getElementById("fbTitle").textContent = title;
+  var box = document.getElementById("fbText");
+  box.textContent = text;
+  box.className = "feedback-box" + (isOk ? " ok" : "");
+  document.getElementById("btnFbNext").textContent = isOk ? "ไปต่อเลย ➡️" : "เข้าใจแล้ว ลองอีกครั้ง 💪";
+  document.getElementById("modalFeedback").classList.add("active");
+}
+
+// =========================================================================
+// 7. INTERACTION ENGINE
+// =========================================================================
+function updateGameInteraction(justPinched, justReleased) {
+  if (state.mode !== "play" || state.modalOpen || !state.stageData) return;
+  var d = state.stageData;
+  var now = performance.now();
+  var i, b, it, t, card, cx, cy;
+
+  if (d.type === 1 && !d.running) {
+    if (justPinched) {
+      if (hitRect(hand.x, hand.y, d.runBtn, 12) && now - hand.lastClickTime > 450) {
+        hand.lastClickTime = now;
+        runStage1Sequence();
+        return;
+      }
+      if (hitRect(hand.x, hand.y, d.resetBtn, 12) && now - hand.lastClickTime > 450) {
+        hand.lastClickTime = now;
+        SoundFX.click();
+        d.slots = [null, null, null, null];
+        for (i = 0; i < d.blocks.length; i++) {
+          d.blocks[i].inSlot = -1;
+          d.blocks[i].x = d.blocks[i].homeX;
+          d.blocks[i].y = d.blocks[i].homeY;
+        }
+        d.botPos = { r: d.q.start.r, c: d.q.start.c };
+        return;
+      }
+      for (i = d.blocks.length - 1; i >= 0; i--) {
+        b = d.blocks[i];
+        if (hitRect(hand.x, hand.y, b, 14)) {
+          d.draggingId = b.id;
+          if (b.inSlot >= 0) {
+            d.slots[b.inSlot] = null;
+            b.inSlot = -1;
+          }
+          SoundFX.grab();
+          break;
+        }
+      }
+    }
+    if (hand.isPinching && d.draggingId !== null) {
+      b = d.blocks.find(function(x) { return x.id === d.draggingId; });
+      if (b) { b.x = hand.x - b.w / 2; b.y = hand.y - b.h / 2; }
+    }
+    if (justReleased && d.draggingId !== null) {
+      b = d.blocks.find(function(x) { return x.id === d.draggingId; });
+      d.draggingId = null;
+      if (b) {
+        var placed = false;
+        cx = b.x + b.w / 2; cy = b.y + b.h / 2;
+        for (var s = 0; s < 4; s++) {
+          if (hitRect(cx, cy, d.slotRects[s], 22)) {
+            if (d.slots[s] !== null) {
+              var oldId = d.slots[s];
+              var old = d.blocks.find(function(x) { return x.id === oldId; });
+              if (old) { old.inSlot = -1; old.x = old.homeX; old.y = old.homeY; }
+            }
+            d.slots[s] = b.id;
+            b.inSlot = s;
+            b.x = d.slotRects[s].x;
+            b.y = d.slotRects[s].y;
+            SoundFX.drop();
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          b.x = b.homeX; b.y = b.homeY;
+          SoundFX.drop();
+        }
+      }
+    }
+  } else if (d.type === 2) {
+    if (justPinched) {
+      for (i = 0; i < d.items.length; i++) {
+        it = d.items[i];
+        if (!it.sorted && hitRect(hand.x, hand.y, it, 16)) {
+          d.draggingId = it.id;
+          SoundFX.grab();
+          break;
+        }
+      }
+    }
+    if (hand.isPinching && d.draggingId !== null) {
+      it = d.items.find(function(x) { return x.id === d.draggingId; });
+      if (it) { it.x = hand.x - it.w / 2; it.y = hand.y - it.h / 2; }
+    }
+    if (justReleased && d.draggingId !== null) {
+      it = d.items.find(function(x) { return x.id === d.draggingId; });
+      d.draggingId = null;
+      if (it) {
+        cx = it.x + it.w / 2; cy = it.y + it.h / 2;
+        var chosen = null;
+        if (hitRect(cx, cy, d.binTrue, 20)) chosen = true;
+        else if (hitRect(cx, cy, d.binFalse, 20)) chosen = false;
+
+        if (chosen !== null) {
+          if (chosen === it.ans) {
+            it.sorted = true;
+            SoundFX.correct();
+            if (d.items.every(function(x) { return x.sorted; })) {
+              completeQuestion(true, "คัดแยกครบถูกต้องทุกชิ้น! " + d.q.hintLogic);
+            }
+          } else {
+            it.x = it.homeX; it.y = it.homeY;
+            state.hadMistakeThisQ = true;
+            SoundFX.wrong();
+            showFeedback(
+              false,
+              "ยังไม่ตรงกล่องนะ!",
+              'ชิ้นส่วนนี้คือ "' + it.colorName + ' รูป' + it.shapeName + '" ซึ่งต้องเป็น "' + (it.ans ? "จริง" : "เท็จ") + '"\n' + d.q.hintLogic,
+              function() {}
+            );
+          }
+        } else {
+          it.x = it.homeX; it.y = it.homeY;
+          SoundFX.drop();
+        }
+      }
+    }
+  } else if (d.type === 3) {
+    if (justPinched) {
+      for (i = 0; i < d.tags.length; i++) {
+        t = d.tags[i];
+        if (hitRect(hand.x, hand.y, t, 14)) {
+          d.draggingId = t.id;
+          SoundFX.grab();
+          break;
+        }
+      }
+    }
+    if (hand.isPinching && d.draggingId !== null) {
+      t = d.tags.find(function(x) { return x.id === d.draggingId; });
+      if (t) { t.x = hand.x - t.w / 2; t.y = hand.y - t.h / 2; }
+    }
+    if (justReleased && d.draggingId !== null) {
+      t = d.tags.find(function(x) { return x.id === d.draggingId; });
+      d.draggingId = null;
+      if (t) {
+        cx = t.x + t.w / 2; cy = t.y + t.h / 2;
+        if (hitRect(cx, cy, d.dropZone, 34)) {
+          if (t.text === d.q.answer) {
+            t.x = d.dropZone.x + (d.dropZone.w - t.w) / 2;
+            t.y = d.dropZone.y + (d.dropZone.h - t.h) / 2;
+            completeQuestion(true, d.q.explain);
+          } else {
+            t.x = t.homeX; t.y = t.homeY;
+            state.hadMistakeThisQ = true;
+            SoundFX.wrong();
+            showFeedback(
+              false,
+              "คำตอบ " + t.text + " ยังไม่ถูกนะ!",
+              "คำแนะนำ: ลองดูแถวแรกในตารางว่าแบตเตอรี่ 1 ก้อน เดินได้กี่เมตร แล้วนำมาคูณกับจำนวนแบตเตอรี่ในแถวสุดท้ายดูสิ!",
+              function() {}
+            );
+          }
+        } else {
+          t.x = t.homeX; t.y = t.homeY;
+          SoundFX.drop();
+        }
+      }
+    }
+  } else if (d.type === 4) {
+    if (justPinched) {
+      for (i = 0; i < d.cards.length; i++) {
+        card = d.cards[i];
+        if (hitRect(hand.x, hand.y, card, 12)) {
+          d.draggingId = card.id;
+          SoundFX.grab();
+          break;
+        }
+      }
+    }
+    if (hand.isPinching && d.draggingId !== null) {
+      card = d.cards.find(function(x) { return x.id === d.draggingId; });
+      if (card) { card.x = hand.x - card.w / 2; card.y = hand.y - card.h / 2; }
+    }
+    if (justReleased && d.draggingId !== null) {
+      card = d.cards.find(function(x) { return x.id === d.draggingId; });
+      d.draggingId = null;
+      if (card) {
+        cx = card.x + card.w / 2; cy = card.y + card.h / 2;
+        if (hitRect(cx, cy, d.boxB, 30)) {
+          if (card.ok) {
+            card.x = d.boxB.x + (d.boxB.w - card.w) / 2;
+            card.y = d.boxB.y + (d.boxB.h - card.h) / 2;
+            completeQuestion(true, card.reason);
+          } else {
+            card.x = card.homeX; card.y = card.homeY;
+            state.hadMistakeThisQ = true;
+            SoundFX.wrong();
+            showFeedback(false, "ยังควบคุมตัวแปรไม่ถูกต้อง!", card.reason, function() {});
+          }
+        } else {
+          card.x = card.homeX; card.y = card.homeY;
+          SoundFX.drop();
+        }
+      }
+    }
+  } else if (d.type === 5) {
+    if (justPinched) {
+      if (hitRect(hand.x, hand.y, d.saveBtn, 14) && now - hand.lastClickTime > 480) {
+        hand.lastClickTime = now;
+        saveStage5Combo();
+        return;
+      }
+      for (i = 0; i < d.items.length; i++) {
+        it = d.items[i];
+        if (hitRect(hand.x, hand.y, it, 12)) {
+          d.draggingId = it.id;
+          if (it.kind === "hat") d.selectedHat = it.id;
+          else d.selectedGlass = it.id;
+          SoundFX.grab();
+          break;
+        }
+      }
+    }
+    if (hand.isPinching && d.draggingId !== null) {
+      it = d.items.find(function(x) { return x.id === d.draggingId; });
+      if (it) { it.x = hand.x - it.w / 2; it.y = hand.y - it.h / 2; }
+    }
+    if (justReleased && d.draggingId !== null) {
+      it = d.items.find(function(x) { return x.id === d.draggingId; });
+      d.draggingId = null;
+      if (it) {
+        cx = it.x + it.w / 2; cy = it.y + it.h / 2;
+        if (hitRect(cx, cy, d.nekoZone, 30)) {
+          if (it.kind === "hat") d.selectedHat = it.id;
+          else d.selectedGlass = it.id;
+        }
+        it.x = it.homeX; it.y = it.homeY;
+        SoundFX.drop();
+      }
+    }
+  } else if (d.type === 6) {
+    if (justPinched) {
+      if (hitRect(hand.x, hand.y, d.mixBtn, 14) && now - hand.lastClickTime > 480) {
+        hand.lastClickTime = now;
+        checkStage6Mix();
+        return;
+      }
+      if (hitRect(hand.x, hand.y, d.removeBtn, 14) && now - hand.lastClickTime > 380) {
+        hand.lastClickTime = now;
+        if (d.yellowInJar > 0) {
+          d.yellowInJar--;
+          SoundFX.drop();
+        }
+        return;
+      }
+      if (hitRect(hand.x, hand.y, d.supplyRect, 18)) {
+        d.draggingCrystal = true;
+        d.crystalPos.x = hand.x;
+        d.crystalPos.y = hand.y;
+        SoundFX.grab();
+      }
+    }
+    if (hand.isPinching && d.draggingCrystal) {
+      d.crystalPos.x = hand.x;
+      d.crystalPos.y = hand.y;
+    }
+    if (justReleased && d.draggingCrystal) {
+      d.draggingCrystal = false;
+      if (hitRect(d.crystalPos.x, d.crystalPos.y, d.jarRect, 35)) {
+        if (d.yellowInJar < 12) {
+          d.yellowInJar++;
+          SoundFX.correct();
+        }
+      } else {
+        SoundFX.drop();
+      }
+    }
+  }
+}
+
+// =========================================================================
+// 8. RENDER LOOP
+// =========================================================================
+function renderBackground() {
+  ctx.clearRect(0, 0, W, H);
+  if (state.camReady) {
+    ctx.fillStyle = "rgba(255, 245, 252, 0.16)";
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    var grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, "#ffeaf2");
+    grad.addColorStop(0.5, "#e6f5ff");
+    grad.addColorStop(1, "#ebfff7");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function renderPromptBanner(line1, line2) {
+  var bh = line2 ? 64 : 50;
+  roundRect(ctx, 12, 64, W - 24, bh, 18, "rgba(255,255,255,0.93)", "#ff9ebb", 2.5);
+  if (line2) {
+    drawText(ctx, line1, W / 2, 64 + 21, Math.min(15, W * 0.037), "#3d3552", "700");
+    drawText(ctx, line2, W / 2, 64 + 44, Math.min(13.5, W * 0.034), "#d6336c", "600");
+  } else {
+    drawWrappedText(ctx, line1, W / 2, 64 + bh / 2, W - 46, 18, Math.min(14.5, W * 0.036), "#3d3552", "700");
+  }
+}
+
+function renderStage1(d) {
+  renderPromptBanner(d.q.prompt);
+
+  var gx = d.gridRect.x;
+  var gy = d.gridRect.y;
+  var cell = d.gridRect.cell;
+  roundRect(ctx, gx - 8, gy - 8, cell * 3 + 16, cell * 3 + 16, 20, "rgba(255,255,255,0.90)", "#a78bfa", 3);
+
+  for (var r = 0; r < 3; r++) {
+    for (var c = 0; c < 3; c++) {
+      var cx = gx + c * cell;
+      var cy = gy + r * cell;
+      var isObs = d.q.obstacles.some(function(o) { return o.r === r && o.c === c; });
+      var isFish = d.q.fish.r === r && d.q.fish.c === c;
+      var tileBg = isObs ? "#ffe1e8" : (isFish ? "#fff7d6" : ((r + c) % 2 === 0 ? "#f4f9ff" : "#ffffff"));
+      roundRect(ctx, cx + 3, cy + 3, cell - 6, cell - 6, 12, tileBg, "#dcd2ee", 1.5);
+      if (isObs) drawText(ctx, "🧱", cx + cell / 2, cy + cell / 2, cell * 0.45);
+      if (isFish) drawText(ctx, "🐟", cx + cell / 2, cy + cell / 2, cell * 0.48);
+    }
+  }
+
+  var bx = gx + d.botPos.c * cell + cell / 2;
+  var by = gy + d.botPos.r * cell + cell / 2;
+  drawNekoBot(ctx, bx, by + 2, cell * 0.34, null, null);
+
+  var slotMidX = d.slotRects[0].x + (d.slotRects[3].x + d.slotRects[3].w - d.slotRects[0].x) / 2;
+  drawText(ctx, "วางบล็อกคำสั่งตามลำดับ 1 → 4", slotMidX, d.slotRects[0].y - 12, 13, "#3d3552", "700");
+
+  for (var i = 0; i < d.slotRects.length; i++) {
+    var sr = d.slotRects[i];
+    roundRect(ctx, sr.x, sr.y, sr.w, sr.h, 14, "rgba(255,255,255,0.85)", "#a78bfa", 2.5);
+    drawText(ctx, "ช่อง " + (i + 1), sr.x + sr.w / 2, sr.y + sr.h / 2, 13, "#9c91b8", "600");
+  }
+
+  var sortedBlocks = d.blocks.slice().sort(function(a, b) { return a.id === d.draggingId ? 1 : -1; });
+  for (var j = 0; j < sortedBlocks.length; j++) {
+    var b = sortedBlocks[j];
+    var info = DIR_INFO[b.dir];
+    var isDrag = b.id === d.draggingId;
+    roundRect(ctx, b.x, b.y, b.w, b.h, 14, info.color, isDrag ? "#ffd166" : "#ffffff", isDrag ? 4 : 2.5);
+    drawText(ctx, info.label, b.x + b.w / 2, b.y + b.h / 2, Math.min(15, b.w * 0.19), "#ffffff", "700");
+  }
+
+  drawButton(ctx, d.runBtn);
+  drawButton(ctx, d.resetBtn);
+}
+
+function renderStage2(d) {
+  renderPromptBanner(d.q.ruleText, "ลากชิ้นส่วนพลังงานด้านล่างไปใส่กล่องให้ถูกต้อง");
+
+  roundRect(ctx, d.binTrue.x, d.binTrue.y, d.binTrue.w, d.binTrue.h, 22, "rgba(224,250,242,0.92)", "#43cfa7", 3.5);
+  drawText(ctx, "✅ จริง", d.binTrue.x + d.binTrue.w / 2, d.binTrue.y + d.binTrue.h * 0.36, 22, "#0e7a5a", "700");
+  drawText(ctx, "(TRUE)", d.binTrue.x + d.binTrue.w / 2, d.binTrue.y + d.binTrue.h * 0.62, 14, "#1a946f", "600");
+
+  roundRect(ctx, d.binFalse.x, d.binFalse.y, d.binFalse.w, d.binFalse.h, 22, "rgba(255,228,236,0.92)", "#ff7aa2", 3.5);
+  drawText(ctx, "❌ เท็จ", d.binFalse.x + d.binFalse.w / 2, d.binFalse.y + d.binFalse.h * 0.36, 22, "#c92a63", "700");
+  drawText(ctx, "(FALSE)", d.binFalse.x + d.binFalse.w / 2, d.binFalse.y + d.binFalse.h * 0.62, 14, "#d6336c", "600");
+
+  var sortedItems = d.items.slice().sort(function(a, b) { return a.id === d.draggingId ? 1 : -1; });
+  for (var i = 0; i < sortedItems.length; i++) {
+    var it = sortedItems[i];
+    if (it.sorted) continue;
+    var isDrag = it.id === d.draggingId;
+    roundRect(ctx, it.x, it.y, it.w, it.h, 20, "rgba(255,255,255,0.95)", isDrag ? "#ffd166" : "#d8ceec", isDrag ? 4 : 2.5);
+    drawShape(ctx, it.shape, it.x + it.w / 2, it.y + it.h * 0.42, it.w * 0.27, it.color, "#ffffff");
+    drawText(ctx, it.colorName, it.x + it.w / 2, it.y + it.h * 0.82, Math.min(12, it.w * 0.13), "#3d3552", "600");
+  }
+}
+
+function renderStage3(d) {
+  renderPromptBanner(d.q.prompt);
+
+  var x = d.tableRect.x;
+  var y = d.tableRect.y;
+  var w = d.tableRect.w;
+  var h = d.tableRect.h;
+  var rowH = d.tableRect.rowH;
+  roundRect(ctx, x, y, w, h, 20, "rgba(255,255,255,0.94)", "#6ec6ff", 3);
+
+  roundRect(ctx, x, y, w, rowH, [18, 18, 0, 0], "#6ec6ff", null);
+  drawText(ctx, "จำนวนแบตเตอรี่", x + w * 0.25, y + rowH / 2, 14, "#ffffff", "700");
+  drawText(ctx, "ระยะทางที่เดินได้", x + w * 0.75, y + rowH / 2, 14, "#ffffff", "700");
+
+  for (var i = 0; i < d.q.rows.length; i++) {
+    var row = d.q.rows[i];
+    var ry = y + rowH * (i + 1);
+    if (i % 2 === 1) {
+      ctx.fillStyle = "#f4f9ff";
+      ctx.fillRect(x + 2, ry, w - 4, rowH - 2);
+    }
+    ctx.strokeStyle = "#e2eef8";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x, ry); ctx.lineTo(x + w, ry); ctx.stroke();
+
+    drawText(ctx, row.bat, x + w * 0.25, ry + rowH / 2, 15, "#3d3552", "600");
+    if (row.dist === "?") {
+      var dz = d.dropZone;
+      roundRect(ctx, dz.x, dz.y, dz.w, dz.h, 12, "#fff8de", "#ff85a2", 2.5);
+      drawText(ctx, "❓ วางที่นี่", dz.x + dz.w / 2, dz.y + dz.h / 2, 14, "#d6336c", "700");
+    } else {
+      drawText(ctx, row.dist, x + w * 0.75, ry + rowH / 2, 15, "#196aa3", "700");
+    }
+  }
+
+  ctx.strokeStyle = "#d4e6f7";
+  ctx.beginPath(); ctx.moveTo(x + w / 2, y); ctx.lineTo(x + w / 2, y + h); ctx.stroke();
+
+  var sortedTags = d.tags.slice().sort(function(a, b) { return a.id === d.draggingId ? 1 : -1; });
+  for (var j = 0; j < sortedTags.length; j++) {
+    var t = sortedTags[j];
+    var isDrag = t.id === d.draggingId;
+    roundRect(ctx, t.x, t.y, t.w, t.h, 16, "#ff85a2", isDrag ? "#ffd166" : "#ffffff", isDrag ? 4 : 2.5);
+    drawText(ctx, t.text, t.x + t.w / 2, t.y + t.h / 2, 16, "#ffffff", "700");
+  }
+}
+
+function renderStage4(d) {
+  renderPromptBanner(d.q.prompt, 'คุมตัวแปรอื่นให้เหมือนชุด A เปลี่ยนเฉพาะ "' + d.q.targetVar + '"');
+
+  var a = d.boxA;
+  roundRect(ctx, a.x, a.y, a.w, a.h, 18, "rgba(227,244,255,0.95)", "#56b9ff", 3);
+  drawText(ctx, "🔬 ชุดทดลอง A (ต้นแบบ)", a.x + a.w / 2, a.y + 20, Math.min(13, a.w * 0.085), "#156299", "700");
+  drawText(ctx, d.q.refA.wheel, a.x + a.w / 2, a.y + a.h * 0.45, Math.min(13.5, a.w * 0.09), "#3d3552", "600");
+  drawText(ctx, d.q.refA.bat,   a.x + a.w / 2, a.y + a.h * 0.66, Math.min(13.5, a.w * 0.09), "#3d3552", "600");
+  drawText(ctx, d.q.refA.road,  a.x + a.w / 2, a.y + a.h * 0.86, Math.min(13.5, a.w * 0.09), "#3d3552", "600");
+
+  var b = d.boxB;
+  roundRect(ctx, b.x, b.y, b.w, b.h, 18, "rgba(255,248,222,0.92)", "#ff85a2", 3);
+  drawText(ctx, "📦 ชุดเปรียบเทียบ B", b.x + b.w / 2, b.y + 22, Math.min(13, b.w * 0.085), "#c92a63", "700");
+  drawWrappedText(ctx, "ลากการ์ดที่ถูกต้องมาวางในช่องนี้", b.x + b.w / 2, b.y + b.h * 0.62, b.w - 20, 18, 12.5, "#8f6100", "600");
+
+  var sortedCards = d.cards.slice().sort(function(x, y) { return x.id === d.draggingId ? 1 : -1; });
+  for (var i = 0; i < sortedCards.length; i++) {
+    var card = sortedCards[i];
+    var isDrag = card.id === d.draggingId;
+    roundRect(ctx, card.x, card.y, card.w, card.h, 16, "rgba(255,255,255,0.96)", isDrag ? "#ffd166" : "#a78bfa", isDrag ? 4 : 2.5);
+    drawText(ctx, "ตัวเลือก " + (card.id + 1), card.x + card.w / 2, card.y + 18, 12, "#7c5cbf", "700");
+    drawText(ctx, card.wheel, card.x + card.w / 2, card.y + card.h * 0.42, Math.min(12.5, card.w * 0.115), "#3d3552", "600");
+    drawText(ctx, card.bat,   card.x + card.w / 2, card.y + card.h * 0.63, Math.min(12.5, card.w * 0.115), "#3d3552", "600");
+    drawText(ctx, card.road,  card.x + card.w / 2, card.y + card.h * 0.84, Math.min(12.5, card.w * 0.115), "#3d3552", "600");
+  }
+}
+
+function renderStage5(d) {
+  renderPromptBanner("สร้างชุดไม่ซ้ำกันให้ครบ 6 แบบ (หมวก 2 × แว่นตา 3) — สร้างแล้ว " + d.combos.length + "/6");
+
+  var nz = d.nekoZone;
+  roundRect(ctx, nz.x, nz.y, nz.w, nz.h, 22, "rgba(255,255,255,0.92)", "#ff85a2", 3);
+  drawText(ctx, "ห้องแต่งตัวน้องแมวบอท", nz.x + nz.w / 2, nz.y + 18, 12.5, "#d6336c", "700");
+  drawNekoBot(ctx, nz.x + nz.w / 2, nz.y + nz.h * 0.60, Math.min(nz.w, nz.h) * 0.28, d.selectedHat, d.selectedGlass);
+
+  drawButton(ctx, d.saveBtn);
+
+  var tz = d.tableZone;
+  roundRect(ctx, tz.x, tz.y, tz.w, tz.h, 22, "rgba(255,255,255,0.92)", "#6ec6ff", 3);
+  drawText(ctx, "ตารางชุดที่สร้าง (" + d.combos.length + "/6)", tz.x + tz.w / 2, tz.y + 18, 12.5, "#196aa3", "700");
+
+  var cols = 2, rows = 3, pad = 8;
+  var cellW = (tz.w - pad * (cols + 1)) / cols;
+  var cellH = (tz.h - 32 - pad * (rows + 1)) / rows;
+  for (var i = 0; i < 6; i++) {
+    var r = Math.floor(i / cols);
+    var c = i % cols;
+    var cx = tz.x + pad + c * (cellW + pad);
+    var cy = tz.y + 30 + pad + r * (cellH + pad);
+    var combo = d.combos[i];
+    roundRect(ctx, cx, cy, cellW, cellH, 10, combo ? "#e0faf2" : "#f5f3fa", combo ? "#43cfa7" : "#dfd8ee", 1.8);
+    if (combo) {
+      drawText(ctx, combo.hatIcon + " + " + combo.glassIcon, cx + cellW / 2, cy + cellH / 2, Math.min(16, cellH * 0.45), "#115e46", "600");
+    } else {
+      drawText(ctx, "แบบ " + (i + 1), cx + cellW / 2, cy + cellH / 2, 11.5, "#aba0c4", "500");
+    }
+  }
+
+  var sortedItems = d.items.slice().sort(function(a, b) { return a.id === d.draggingId ? 1 : -1; });
+  for (var j = 0; j < sortedItems.length; j++) {
+    var it = sortedItems[j];
+    var isSel = it.id === d.selectedHat || it.id === d.selectedGlass;
+    var isDrag = it.id === d.draggingId;
+    var bg = isSel ? "#fff3cd" : "rgba(255,255,255,0.95)";
+    var border = isDrag ? "#ff85a2" : (isSel ? "#ff9f1c" : "#d8ceec");
+    roundRect(ctx, it.x, it.y, it.w, it.h, 14, bg, border, (isSel || isDrag) ? 3.5 : 2);
+    drawText(ctx, it.icon + " " + it.name, it.x + it.w / 2, it.y + it.h / 2, Math.min(13.5, it.w * 0.13), "#3d3552", "600");
+  }
+}
+
+function renderStage6(d) {
+  renderPromptBanner(d.q.prompt, d.q.sub);
+
+  var j = d.jarRect;
+  roundRect(ctx, j.x, j.y, j.w, j.h, 24, "rgba(255,255,255,0.92)", "#6ec6ff", 4);
+  var fillRatio = Math.min(0.82, 0.25 + d.yellowInJar * 0.06);
+  var liqH = (j.h - 14) * fillRatio;
+  roundRect(ctx, j.x + 6, j.y + j.h - liqH - 6, j.w - 12, liqH, [8, 8, 18, 18], "rgba(180, 238, 255, 0.55)", null);
+
+  drawText(ctx, "🧪 โหลทดลองน้ำยา", j.x + j.w / 2, j.y + 20, 14, "#196aa3", "700");
+
+  var blueStr = "";
+  for (var b = 0; b < d.q.blueCount; b++) blueStr += "💎";
+  drawText(ctx, "สีฟ้า (" + d.q.blueCount + " ก้อน)", j.x + j.w / 2, j.y + j.h * 0.38, 13, "#156299", "600");
+  drawText(ctx, blueStr, j.x + j.w / 2, j.y + j.h * 0.52, Math.min(20, j.w * 0.11));
+
+  var yelStr = "";
+  for (var y = 0; y < d.yellowInJar; y++) yelStr += "⭐";
+  if (!yelStr) yelStr = "(ยังไม่ได้ใส่)";
+  drawText(ctx, "สีเหลือง (" + d.yellowInJar + " ก้อน)", j.x + j.w / 2, j.y + j.h * 0.70, 13, "#9c6b00", "600");
+  drawText(ctx, yelStr, j.x + j.w / 2, j.y + j.h * 0.85, Math.min(18, j.w * 0.10), "#b88200", "600");
+
+  var s = d.supplyRect;
+  roundRect(ctx, s.x, s.y, s.w, s.h, 20, "rgba(255,248,222,0.95)", "#ffd166", 3.5);
+  drawText(ctx, "⭐", s.x + s.w / 2, s.y + s.h * 0.38, 30);
+  drawText(ctx, "จีบนิ้วหยิบสีเหลือง", s.x + s.w / 2, s.y + s.h * 0.78, 13, "#8f6100", "700");
+
+  drawButton(ctx, d.removeBtn);
+  drawButton(ctx, d.mixBtn);
+
+  if (d.draggingCrystal) {
+    drawText(ctx, "⭐", d.crystalPos.x, d.crystalPos.y, 40);
+  }
+}
+
+function renderCatPawCursor() {
+  cctx.clearRect(0, 0, W, H);
+  if (!hand.detected) return;
+
+  if (state.mode === "camtest" && hand.landmarks) {
+    cctx.save();
+    for (var i = 0; i < hand.landmarks.length; i++) {
+      var pt = mapLandmarkToScreen(hand.landmarks[i]);
+      cctx.beginPath();
+      cctx.arc(pt.x, pt.y, (i === 4 || i === 8) ? 7 : 3.5, 0, Math.PI * 2);
+      cctx.fillStyle = (i === 4 || i === 8) ? "#ff4d88" : "rgba(92, 214, 179, 0.85)";
+      cctx.fill();
+    }
+    cctx.beginPath();
+    cctx.moveTo(hand.thumbX, hand.thumbY);
+    cctx.lineTo(hand.x, hand.y);
+    cctx.strokeStyle = hand.isPinching ? "#ff4d88" : "#ffd166";
+    cctx.lineWidth = hand.isPinching ? 5 : 2.5;
+    cctx.stroke();
+    cctx.restore();
+  }
+
+  cctx.save();
+  cctx.translate(hand.x, hand.y);
+
+  var r = hand.isPinching ? 24 : 30;
+  cctx.beginPath();
+  cctx.arc(0, 0, r, 0, Math.PI * 2);
+  cctx.fillStyle = hand.isPinching ? "rgba(255, 133, 162, 0.35)" : "rgba(110, 198, 255, 0.24)";
+  cctx.fill();
+  cctx.lineWidth = hand.isPinching ? 4 : 2.5;
+  cctx.strokeStyle = hand.isPinching ? "#ff4d88" : "#ffffff";
+  cctx.stroke();
+
+  cctx.font = (hand.isPinching ? 28 : 34) + "px sans-serif";
+  cctx.textAlign = "center";
+  cctx.textBaseline = "middle";
+  cctx.fillText("🐾", 0, 2);
+
+  cctx.restore();
+}
+
+function mainLoop() {
+  var justPinched = hand.isPinching && !hand.wasPinching;
+  var justReleased = !hand.isPinching && hand.wasPinching;
+
+  renderBackground();
+
+  if (state.mode === "play" && state.stageData) {
+    updateGameInteraction(justPinched, justReleased);
+    var d = state.stageData;
+    if (d.type === 1) renderStage1(d);
+    else if (d.type === 2) renderStage2(d);
+    else if (d.type === 3) renderStage3(d);
+    else if (d.type === 4) renderStage4(d);
+    else if (d.type === 5) renderStage5(d);
+    else if (d.type === 6) renderStage6(d);
+  }
+
+  if (state.mode === "camtest" || state.modalOpen || state.mode === "play") {
+    handleDomPinchInteraction(justPinched);
+  }
+
+  renderCatPawCursor();
+  hand.wasPinching = hand.isPinching;
+  requestAnimationFrame(mainLoop);
+}
+
+// =========================================================================
+// 9. SUMMARY & GOOGLE SHEETS SUBMISSION
+// =========================================================================
+function showSummary() {
+  state.mode = "summary";
+  document.getElementById("hud").classList.remove("active");
+  document.getElementById("screenSummary").classList.add("active");
+
+  var total = 0;
+  for (var i = 0; i < state.scores.length; i++) total += state.scores[i];
+
+  document.getElementById("sumStudentInfo").textContent =
+    state.student.name + " | ห้อง " + state.student.classroom + " เลขที่ " + state.student.number;
+  document.getElementById("sumTotal").textContent = total + " / 12 คะแนน";
+
+  var rank = "🌱 นักฝึกหัดแมวบอท (ลองทบทวนและฝึกเล่นอีกครั้งนะ!)";
+  if (total >= 10) rank = "👑 ปรมาจารย์ตรรกะเหมียวบอท สุดยอดอัจฉริยะ!";
+  else if (total >= 7) rank = "🌟 นักวิทยาศาสตร์แมวบอท ทำได้ดีมาก!";
+  else if (total >= 4) rank = "🐾 ผู้ช่วยห้องทดลอง เก่งขึ้นอีกนิดเดียว!";
+  document.getElementById("sumRank").textContent = rank;
+
+  var html = "";
+  for (var j = 0; j < STAGE_META.length; j++) {
+    var m = STAGE_META[j];
+    var sc = state.scores[j];
+    html += '<div class="score-item">'
+      + '<span><strong>ด่าน ' + m.id + ':</strong> ' + m.name + '</span>'
+      + '<span class="score-pill' + (sc === 2 ? ' full' : '') + '">' + sc + ' / 2</span>'
+      + '</div>';
+  }
+  document.getElementById("sumList").innerHTML = html;
+
+  var submitBtn = document.getElementById("btnSubmitScore");
+  submitBtn.disabled = false;
+  submitBtn.textContent = "📤 บันทึกคะแนนส่งคุณครู";
+  document.getElementById("submitMsg").textContent = "";
+}
+
+async function submitScoreToGoogleSheets() {
+  SoundFX.click();
+  var btn = document.getElementById("btnSubmitScore");
+  var msg = document.getElementById("submitMsg");
+
+  var total = 0;
+  for (var i = 0; i < state.scores.length; i++) total += state.scores[i];
+
+  var payload = {
+    name: state.student.name,
+    classroom: state.student.classroom,
+    number: state.student.number,
+    s1: state.scores[0],
+    s2: state.scores[1],
+    s3: state.scores[2],
+    s4: state.scores[3],
+    s5: state.scores[4],
+    s6: state.scores[5],
+    total: total
+  };
+
+  if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.indexOf("วาง_URL") !== -1) {
+    msg.style.color = "#d6336c";
+    msg.textContent = "⚠️ ยังไม่ได้ตั้งค่า APPS_SCRIPT_URL ในโค้ด (กรุณานำ URL /exec จาก Apps Script มาวางก่อน)";
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "⏳ กำลังส่งคะแนน...";
+  msg.style.color = "#196aa3";
+  msg.textContent = "กำลังเชื่อมต่อ Google Sheets...";
+
+  try {
+    await fetch(APPS_SCRIPT_URL, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    });
+    SoundFX.stageClear();
+    btn.textContent = "✅ ส่งคะแนนเรียบร้อยแล้ว!";
+    msg.style.color = "#137a5b";
+    msg.textContent = "บันทึกคะแนนลงในระบบคุณครูเรียบร้อยแล้ว 🎉";
+  } catch (err) {
+    console.error(err);
+    SoundFX.wrong();
+    btn.disabled = false;
+    btn.textContent = "📤 ลองส่งคะแนนอีกครั้ง";
+    msg.style.color = "#d6336c";
+    msg.textContent = "เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่";
+  }
+}
+
+// =========================================================================
+// 10. DOM EVENT BINDINGS
+// =========================================================================
+document.getElementById("btnStartSetup").addEventListener("click", function() {
+  SoundFX.init();
+  SoundFX.click();
+
+  var name = document.getElementById("inpName").value.trim();
+  var classroom = document.getElementById("inpClass").value.trim();
+  var number = document.getElementById("inpNo").value.trim();
+  var errEl = document.getElementById("regErr");
+
+  if (!name || !classroom || !number) {
+    SoundFX.wrong();
+    errEl.textContent = "⚠️ กรุณากรอก ชื่อ-สกุล, ชั้น/ห้อง และเลขที่ ให้ครบทั้ง 3 ช่องก่อนเริ่มนะ 🐾";
+    return;
+  }
+
+  errEl.textContent = "";
+  state.student = { name: name, classroom: classroom, number: number };
+  state.mode = "camtest";
+  document.getElementById("screenRegister").classList.remove("active");
+  document.getElementById("screenCamTest").classList.add("active");
+
+  if (!state.camReady) {
+    initCameraAndMediaPipe();
+  }
+});
+
+document.getElementById("btnRetryCam").addEventListener("click", function() {
+  SoundFX.click();
+  initCameraAndMediaPipe();
+});
+
+document.getElementById("btnSwitchCam").addEventListener("click", function() {
+  SoundFX.click();
+  if (availableCameras.length > 1) {
+    currentCameraIdx = (currentCameraIdx + 1) % availableCameras.length;
+    initCameraAndMediaPipe(availableCameras[currentCameraIdx].deviceId);
+  } else {
+    initCameraAndMediaPipe();
+  }
+});
+
+document.getElementById("pinchTestTarget").addEventListener("click", function() {
+  SoundFX.init();
+  SoundFX.correct();
+  var zone = document.getElementById("pinchTestTarget");
+  zone.classList.add("success");
+  document.getElementById("testFishIcon").textContent = "😻🐟✨";
+  document.getElementById("testFishText").textContent = "จับปลาสำเร็จ! มือของคุณพร้อมลุยแล้ว!";
+});
+
+document.getElementById("btnEnterLab").addEventListener("click", function() {
+  SoundFX.init();
+  SoundFX.click();
+  document.getElementById("screenCamTest").classList.remove("active");
+  document.getElementById("hud").classList.add("active");
+  state.mode = "play";
+  state.scores = [0, 0, 0, 0, 0, 0];
+  startStage(0);
+});
+
+document.getElementById("btnIntroStart").addEventListener("click", function() {
+  SoundFX.click();
+  document.getElementById("modalIntro").classList.remove("active");
+  state.modalOpen = false;
+});
+
+document.getElementById("btnFbNext").addEventListener("click", function() {
+  SoundFX.click();
+  document.getElementById("modalFeedback").classList.remove("active");
+  state.modalOpen = false;
+  if (typeof state.feedbackCallback === "function") {
+    var cb = state.feedbackCallback;
+    state.feedbackCallback = null;
+    cb();
+  }
+});
+
+document.getElementById("btnHelp").addEventListener("click", function() {
+  SoundFX.click();
+  showStageIntro(state.stageIndex);
+});
+
+document.getElementById("btnMute").addEventListener("click", function() {
+  SoundFX.muted = !SoundFX.muted;
+  document.getElementById("btnMute").textContent = SoundFX.muted ? "🔇" : "🔊";
+  if (!SoundFX.muted) SoundFX.click();
+});
+
+document.getElementById("btnSubmitScore").addEventListener("click", submitScoreToGoogleSheets);
+
+document.getElementById("btnPlayAgain").addEventListener("click", function() {
+  SoundFX.click();
+  document.getElementById("screenSummary").classList.remove("active");
+  document.getElementById("hud").classList.add("active");
+  state.mode = "play";
+  state.scores = [0, 0, 0, 0, 0, 0];
+  startStage(0);
+});
+
+requestAnimationFrame(mainLoop);
+</script>
+</body>
+</html>
